@@ -2117,6 +2117,38 @@ subroutine ffdev_parameters_save_amber(name)
 end subroutine ffdev_parameters_save_amber
 
 ! ==============================================================================
+! subroutine ffdev_parameters_dih2cos_get_maxn
+! ==============================================================================
+
+subroutine ffdev_parameters_dih2cos_get_maxn()
+
+    use ffdev_targetset_dat
+    use ffdev_topology
+    use ffdev_parameters_dat
+    use ffdev_utils
+
+    implicit none
+    integer     :: i
+    ! --------------------------------------------
+
+    DIH2COS_MaxN = 0 
+    write(DEV_OUT,10)
+
+    do i=1,nsets
+        if( i .eq. 1 ) DIH2COS_MaxN = sets(i)%top%ndihedral_seq_size
+        if( DIH2COS_MaxN .lt. sets(i)%top%ndihedral_seq_size ) then
+            DIH2COS_MaxN = sets(i)%top%ndihedral_seq_size
+        end if
+    end do
+
+    write(DEV_OUT,25) DIH2COS_MaxN
+
+ 10 format('[dih2cos]')
+ 25 format ('Maximum length of cos series (max_n)     = ',i12,'           (autodetected)')
+
+end subroutine ffdev_parameters_dih2cos_get_maxn
+
+! ==============================================================================
 ! subroutine ffdev_parameters_dih2cos
 ! readings:
 ! https://www.gaussianwaves.com/2015/11/interpreting-fft-results-obtaining-magnitude-and-phase-information/

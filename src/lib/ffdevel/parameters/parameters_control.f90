@@ -1577,6 +1577,10 @@ subroutine ffdev_parameters_ctrl_realms(fin)
     real(DEVDP)                 :: rnd, minv, maxv, rfact
     ! --------------------------------------------------------------------------
 
+    if( DIH2COS_MaxN .le. 0 ) then
+        call ffdev_parameters_dih2cos_get_maxn()
+    end if
+
     write(DEV_OUT,*)
     write(DEV_OUT,10)
 

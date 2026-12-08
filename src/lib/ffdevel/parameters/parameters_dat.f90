@@ -171,7 +171,7 @@ logical         :: atomicdata_enabled   = .false.
 logical         :: buried_enabled       = .false.
 
 ! === [dih2cos] ===============================================================
-integer         :: DIH2COS_MaxN         = 4             ! max length of cos series
+integer         :: DIH2COS_MaxN         = 0             ! max length of cos series, 0 = autodetection
 integer         :: DIH2COS_NPoints      = 180           ! number of training points
 real(DEVDP)     :: DIH2COS_MinV         = 0.01d0        ! min amplitude of each cos item
 logical         :: DIH2COS_ReportAll    = .true.        ! report all cos series terms
