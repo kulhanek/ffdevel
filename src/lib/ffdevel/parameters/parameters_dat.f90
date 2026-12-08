@@ -41,49 +41,15 @@ integer,parameter       :: REALM_DIH_O      = 12
 integer,parameter       :: REALM_VDW_EPS    = 13
 integer,parameter       :: REALM_VDW_R0     = 14
 
-! exp-6 probing
-integer,parameter       :: REALM_VDW_ALPHA  = 15
-integer,parameter       :: REALM_VDW_ALPHA0 = 16
-
-! non-bonded - vdW setup - repulsion
-integer,parameter       :: REALM_VDW_PA     = 17
-integer,parameter       :: REALM_VDW_PB     = 18
-integer,parameter       :: REALM_VDW_RC     = 19
-
-integer,parameter       :: REALM_VDW_B0     = 20
-
-! non-bonded - vdW setup - dispersion
-integer,parameter       :: REALM_DISP_S6    = 21
-integer,parameter       :: REALM_DISP_S8    = 22
-integer,parameter       :: REALM_DISP_S10   = 23
-
-integer,parameter       :: REALM_DAMP_FA    = 24
-integer,parameter       :: REALM_DAMP_FB    = 25
-
-integer,parameter       :: REALM_DAMP_PB    = 26
-integer,parameter       :: REALM_DAMP_TB    = 27
-integer,parameter       :: REALM_DAMP_PE    = 28
+! non-bonded - electrostatics
+integer,parameter       :: REALM_PAC        = 15
 
 ! non-bonded - electrostatics
-integer,parameter       :: REALM_PAC        = 29
-integer,parameter       :: REALM_ELE_SQ     = 30
-
-integer,parameter       :: REALM_ZEFF       = 31
-
-! non-bonded - electrostatics
-integer,parameter       :: REALM_GLB_SCEE   = 32
-integer,parameter       :: REALM_GLB_SCNB   = 33
-
-! Pauli repulsion K factors
-integer,parameter       :: REALM_K_EXC      = 34
-integer,parameter       :: REALM_K_IND      = 35
-
-! AIM
-integer,parameter       :: REALM_VDW_R0FREE = 36
-integer,parameter       :: REALM_VDW_PBFREE = 37
+integer,parameter       :: REALM_GLB_SCEE   = 16
+integer,parameter       :: REALM_GLB_SCNB   = 17
 
 integer,parameter       :: REALM_FIRST   = REALM_BOND_R0
-integer,parameter       :: REALM_LAST    = REALM_VDW_PBFREE
+integer,parameter       :: REALM_LAST    = REALM_GLB_SCNB
 
 ! ------------------------------------------------------------------------------
 
@@ -112,7 +78,6 @@ type PARM_TYPE
     integer                 :: z
     real(DEVDP)             :: mass
     integer,pointer         :: ids(:)
-    logical                 :: probe
     ! for amber FF output, LJ parameters
     logical                 :: print_nb
     real(DEVDP)             :: eps
@@ -123,13 +88,25 @@ type PARM_TYPE
     real(DEVDP)             :: maxq
     real(DEVDP)             :: aveq
     real(DEVDP)             :: sdq
-    ! NB - parameters
-    real(DEVDP)             :: Zeff
-    real(DEVDP)             :: PA, PB, RC
 end type PARM_TYPE
 
 integer                     :: ntypes    = 0    ! number of types
 type(PARM_TYPE),allocatable :: types(:)         ! types
+
+! ------------------------------------------------------------------------------
+
+type GLBNB_TYPE
+    integer             :: gti,gtj              ! atom types
+    integer             :: setid                ! topology from set
+    integer             :: nbt                  ! nb type from topology
+! NB parameters
+    real(DEVDP)         :: R0NB                 ! r0 for NB
+    real(DEVDP)         :: EpsNB                ! r0 for NB
+    integer             :: num                  ! number of NB pair occurrences in all topologies
+end type GLBNB_TYPE
+
+integer                         :: nnb_types
+type(GLBNB_TYPE),allocatable    :: nb_types(:)
 
 ! ------------------------------------------------------------------------------
 
@@ -140,7 +117,7 @@ real(DEVDP),allocatable     :: prmchrgs         ! values
 ! ------------------------------------------------------------------------------
 
 ! NBParamsMode
-integer,parameter       :: NB_PARAMS_MODE_LIKE_ONLY     = 1     ! only like nb_types except of probes
+integer,parameter       :: NB_PARAMS_MODE_LIKE_ONLY     = 1     ! only like nb_types
 integer,parameter       :: NB_PARAMS_MODE_ALL           = 2     ! all nb types
 
 ! ffdev_parameters_print_parameters modes
@@ -152,7 +129,6 @@ integer,parameter       :: PARAMS_SUMMARY_FULL          = 4
 ! PAC charge source
 integer,parameter       :: PAC_SOURCE_TOPOLOGY          = 1
 integer,parameter       :: PAC_SOURCE_GEO               = 2
-integer,parameter       :: PAC_SOURCE_GEO_HIRSHFELD     = 3
 
 ! === [control] ================================================================
 integer         :: NBParamsMode         = NB_PARAMS_MODE_LIKE_ONLY  ! mode for determination of NB parameters
@@ -163,12 +139,6 @@ logical         :: ResetAllSetup        = .true.
 integer         :: GlbRngSeed           = 5489                      ! random number generator setup
 integer         :: PACSource            = PAC_SOURCE_TOPOLOGY
 logical         :: ShowPACStat          = .false.
-
-logical         :: mmd3_enabled         = .false.
-logical         :: xdm_enabled          = .false.
-logical         :: disp_enabled         = .false.
-logical         :: atomicdata_enabled   = .false.
-logical         :: buried_enabled       = .false.
 
 ! === [dih2cos] ===============================================================
 integer         :: DIH2COS_MaxN         = 0             ! max length of cos series, 0 = autodetection
@@ -210,72 +180,16 @@ real(DEVDP)     :: MinVdwEps
 real(DEVDP)     :: MaxVdwEps
 real(DEVDP)     :: MinVdwR0
 real(DEVDP)     :: MaxVdwR0
-real(DEVDP)     :: MinVdwAlpha
-real(DEVDP)     :: MaxVdwAlpha
-real(DEVDP)     :: MinVdwAlpha0
-real(DEVDP)     :: MaxVdwAlpha0
-
-! non-bonded ABC
-real(DEVDP)     :: MinVdwPA
-real(DEVDP)     :: MaxVdwPA
-
-real(DEVDP)     :: MinVdwPB
-real(DEVDP)     :: MaxVdwPB
-
-real(DEVDP)     :: MinVdwB0
-real(DEVDP)     :: MaxVdwB0
-
-real(DEVDP)     :: MinVdwRC
-real(DEVDP)     :: MaxVdwRC
-
-! non-bonded scaling factors
-real(DEVDP)     :: MinEleSQ
-real(DEVDP)     :: MaxEleSQ
 
 ! partial atomic charges
 real(DEVDP)     :: MinPAC
 real(DEVDP)     :: MaxPAC
 
-real(DEVDP)     :: MinZeff
-real(DEVDP)     :: MaxZeff
-
-! vdW interactions
-real(DEVDP)     :: MinDampFA
-real(DEVDP)     :: MaxDampFA
-real(DEVDP)     :: MinDampFB
-real(DEVDP)     :: MaxDampFB
-
-real(DEVDP)     :: MinDampPB
-real(DEVDP)     :: MaxDampPB
-real(DEVDP)     :: MinDampTB
-real(DEVDP)     :: MaxDampTB
-real(DEVDP)     :: MinDampPE
-real(DEVDP)     :: MaxDampPE
-
-! dispersion scaling
-real(DEVDP)     :: MinDispS6
-real(DEVDP)     :: MaxDispS6
-real(DEVDP)     :: MinDispS8
-real(DEVDP)     :: MaxDispS8
-real(DEVDP)     :: MinDispS10
-real(DEVDP)     :: MaxDispS10
-
+! torsion 1-4 scaling
 real(DEVDP)     :: MinGlbSCEE
 real(DEVDP)     :: MaxGlbSCEE
 real(DEVDP)     :: MinGlbSCNB
 real(DEVDP)     :: MaxGlbSCNB
-
-! exchange and induction factors
-real(DEVDP)     :: MinKExc
-real(DEVDP)     :: MaxKExc
-real(DEVDP)     :: MinKInd
-real(DEVDP)     :: MaxKInd
-
-real(DEVDP)     :: MinVdwR0Free
-real(DEVDP)     :: MaxVdwR0Free
-
-real(DEVDP)     :: MinVdwPBFree
-real(DEVDP)     :: MaxVdwPBFree
 
 ! === [files] ==================================================================
 character(MAX_PATH) :: OutParamFileName         = 'final.prms'      ! output parameters

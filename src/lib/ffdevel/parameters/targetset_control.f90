@@ -40,10 +40,9 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
     logical                     :: allow_nopoints
     ! --------------------------------------------
     character(PRMFILE_MAX_PATH) :: string,topin,key,geoname,sweight,field,wmode
-    integer                     :: i,j,k,l,alloc_status,minj,probesize,npoints,ai
-    logical                     :: data_avail,rst,shift2zero,stream,has_sapt
+    integer                     :: i,j,k,l,alloc_status,minj,npoints,ai
+    logical                     :: data_avail,rst,shift2zero,stream
     real(DEVDP)                 :: minenergy,weight,deftemperature
-    logical                     :: unique_probe_types
     ! --------------------------------------------------------------------------
 
     ! employed in weights by Boltzmann
@@ -125,25 +124,10 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
         end if
         write(DEV_OUT,12) trim(topin)
 
-        probesize = 0
-        if( prmfile_get_integer_by_key(fin,'probesize',probesize) ) then
-            write(DEV_OUT,20) probesize
-        else
-            write(DEV_OUT,25) probesize
-        end if
-
-        unique_probe_types = .true.
-        if( prmfile_get_logical_by_key(fin,'unique_probe_types', unique_probe_types)) then
-            write(DEV_OUT,30) prmfile_onoff(unique_probe_types)
-        else
-            write(DEV_OUT,35) prmfile_onoff(unique_probe_types)
-        end if
-
         ! load topology and print info
         write(DEV_OUT,*)
         call ffdev_topology_init(sets(i)%top)
         call ffdev_topology_load(sets(i)%top,topin)
-        call ffdev_topology_switch_to_probe_mode(sets(i)%top,probesize,unique_probe_types)
         call ffdev_topology_info(sets(i)%top)
 
         write(DEV_OUT,*)
@@ -370,15 +354,7 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
 
         if( sets(i)%ngeos .gt. 0 ) then
             write(DEV_OUT,*)
-            if( shift2zero .or. sets(i)%nrefs .gt. 0 .or. sets(i)%isref ) then
-                if( sets(i)%top%probe_size .gt. 0 ) then
-                    call ffdev_geometry_info_point_header(GEO_INFO_PRBENERGY)
-                else
-                    call ffdev_geometry_info_point_header(GEO_INFO_ABSENERGY)
-                end if
-            else
-                call ffdev_geometry_info_point_header(GEO_INFO_ABSENERGY)
-            end if
+            call ffdev_geometry_info_point_header(GEO_INFO_ABSENERGY)
         end if
 
         ! load points
@@ -446,23 +422,12 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
                 ! overwrite weights
                 select case(trim(wmode))
                     case('auto')
-                        ! for probed structure set weight to zero for high energy structures
-                        if( sets(i)%geo(j)%trg_probe_ene_loaded ) then
-                            if( (max_probe_energy .gt. 0) .and. (sets(i)%geo(j)%trg_probe_ene .gt. max_probe_energy) ) then
-                                sets(i)%geo(j)%weight = 0.0d0
-                            end if
-                        end if
                         sets(i)%wset = .false.
                     case('ire2')
                         if( sets(i)%geo(j)%trg_ene_loaded ) then
                             if( sets(i)%geo(j)%trg_energy .ne. 0d0 ) then
                                 sets(i)%geo(j)%weight = 1.0d0 / sets(i)%geo(j)%trg_energy**2
                             end if
-                        end if
-                        sets(i)%wset = .true.
-                    case('boltzmannProbe')
-                        if( sets(i)%geo(j)%trg_probe_ene_loaded ) then
-                            sets(i)%geo(j)%weight = exp( -sets(i)%geo(j)%trg_probe_ene / (DEV_Rgas*sets(i)%temperature))
                         end if
                         sets(i)%wset = .true.
                     case('boltzmann')
@@ -474,12 +439,8 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
                         call ffdev_utils_exit(DEV_ERR,1,'Unsupported wmode ''' // trim(wmode) // '''!')
                 end select
 
-                if( sets(i)%geo(j)%trg_ene_loaded .or. sets(i)%geo(j)%trg_probe_ene_loaded ) then
-                    if( sets(i)%geo(j)%trg_probe_ene_loaded ) then
-                        call ffdev_geometry_info_point(sets(i)%geo(j),GEO_INFO_PRBENERGY)
-                    else
-                        call ffdev_geometry_info_point(sets(i)%geo(j),GEO_INFO_ABSENERGY)
-                    end if
+                if( sets(i)%geo(j)%trg_ene_loaded ) then
+                    call ffdev_geometry_info_point(sets(i)%geo(j),GEO_INFO_ABSENERGY)
                 else
                     call ffdev_geometry_info_point(sets(i)%geo(j),GEO_INFO_NOENERGY)
                 end if
@@ -493,23 +454,8 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
                     end if
                 end if
 
-                ! probed mode requires probe energy
-                if( sets(i)%top%probe_size .gt. 0 ) then
-                    if( .not. sets(i)%geo(j)%trg_probe_ene_loaded ) then
-                        call ffdev_utils_exit(DEV_ERR,1,'In probed mode, the point must contain PROBE-ENERGY definition!')
-                    end if
-                    if( sets(i)%geo(j)%trg_ene_loaded ) then
-                        call ffdev_utils_exit(DEV_ERR,1,'In probed mode, the point cannot contain ENERGY definition!')
-                    end if
-                    if( sets(i)%geo(j)%trg_sapt_loaded ) then
-                        call ffdev_utils_exit(DEV_ERR,1,'In probed mode, the point cannot contain SAPT definition!')
-                    end if
-                end if
-
                 ! do we have data for point
                 data_avail = sets(i)%geo(j)%trg_ene_loaded .or. &
-                             sets(i)%geo(j)%trg_sapt_loaded .or. &
-                             sets(i)%geo(j)%trg_probe_ene_loaded .or. &
                              sets(i)%geo(j)%trg_grd_loaded .or. &
                              sets(i)%geo(j)%trg_hess_loaded .or. &
                              sets(i)%optgeo .or. sets(i)%isref
@@ -527,7 +473,7 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
         end do
 
         ! update points with references
-        if( (sets(i)%nrefs .gt. 0) .and. (.not. (sets(i)%top%probe_size .gt. 0) ) ) then
+        if( sets(i)%nrefs .gt. 0 ) then
             write(DEV_OUT,*)
             write(DEV_OUT,305)
             write(DEV_OUT,*)
@@ -609,22 +555,6 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
 
     end do
 
-    ! build SAPT data
-    do i=1,nsets
-        has_sapt = .false.
-        do j=1,sets(i)%ngeos
-            if( sets(i)%top%probe_size .gt. 0 ) cycle
-            if( sets(i)%nrefs .lt. 2 ) cycle
-            if( sets(i)%geo(j)%trg_sapt_loaded ) then
-                has_sapt = .true.
-                exit
-            end if
-        end do
-        if( has_sapt ) then
-            call ffdev_topology_gen_sapt_list_for_refs(sets(i)%top,sets(i)%nrefs,sets(i)%natomsrefs)
-        end if
-    end do
-
   1 format('=== [SET#',I5.5,'] =================================================================')
   5 format('Set name (name)                         = ',A)
  12 format('Input topology name (topology)          = ',A)
@@ -633,12 +563,6 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
  17 format('Final driving structures (final_drvxyz) = ',A)
  18 format('Initial drv profile (initial_drvene)    = ',A)
  19 format('Initial drv structures (initial_drvxyz) = ',A)
-
- 20 format('Probe size (probesize)                  = ',I12)
- 25 format('Probe size (probesize)                  = ',I12,'                  (default)')
-
- 30 format('Unique probe (unique_probe_types)       = ',A12)
- 35 format('Unique probe (unique_probe_types)       = ',A12,'                  (default)')
 
  40 format('Optimize geometry (optgeo)              = ',A12)
  45 format('Optimize geometry (optgeo)              = ',A12,'                  (default)')

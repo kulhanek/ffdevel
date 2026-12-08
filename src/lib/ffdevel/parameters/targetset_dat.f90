@@ -52,9 +52,6 @@ end type TARGETSET
 integer                     :: nsets    ! number of sets
 type(TARGETSET),allocatable :: sets(:)  ! all training sets
 
-! [control] in {FFPARAMS}
-real(DEVDP)                 :: max_probe_energy         = -1  ! -1 disable the filter
-
 ! [setup] ----------------------------------------------------------------------
 logical                 :: DoNotCalcFreqs               = .false.   ! do not calculate frequencies when hessian is loaded
 logical                 :: useOptGeometry               = .true.    ! save optimized geometry otherwise use target geometry

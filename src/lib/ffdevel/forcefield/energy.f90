@@ -35,8 +35,6 @@ subroutine ffdev_energy_all(top,geo,skipnb)
     use ffdev_timers
 
     use ffdev_nbmode_LJ
-    use ffdev_nbmode_EXP_DISPBJ
-    use ffdev_nbmode_EXP_DISPTT
 
     implicit none
     type(TOPOLOGY)      :: top
@@ -62,8 +60,6 @@ subroutine ffdev_energy_all(top,geo,skipnb)
     geo%dis14_ene = 0.0d0
 
     geo%ele_ene = 0.0d0
-    geo%pen_ene = 0.0d0
-    geo%ind_ene = 0.0d0
     geo%rep_ene = 0.0d0
     geo%dis_ene = 0.0d0
 
@@ -71,12 +67,10 @@ subroutine ffdev_energy_all(top,geo,skipnb)
     geo%rst_energy = 0.0d0
 
     ! bonded terms
-    if( top%probe_size .eq. 0 ) then
-        call ffdev_energy_bonds(top,geo)
-        call ffdev_energy_angles(top,geo)
-        call ffdev_energy_dihedrals(top,geo)
-        call ffdev_energy_impropers(top,geo)
-    end if
+    call ffdev_energy_bonds(top,geo)
+    call ffdev_energy_angles(top,geo)
+    call ffdev_energy_dihedrals(top,geo)
+    call ffdev_energy_impropers(top,geo)
 
     if( calcnb ) then
 
@@ -87,17 +81,7 @@ subroutine ffdev_energy_all(top,geo,skipnb)
 
         select case(nb_mode)
             case(NB_VDW_LJ)
-                if( (top%probe_size .gt. 0) .and. lj_exp6_probe ) then
-                    call ffdev_energy_nb_LJ_EXP6_probe(top,geo)
-                else
-                    call ffdev_energy_nb_LJ(top,geo)
-                end if
-
-            case(NB_VDW_EXP_DISPBJ)
-                call ffdev_energy_nb_EXP_DISPBJ(top,geo)
-
-            case(NB_VDW_EXP_DISPTT)
-                call ffdev_energy_nb_EXP_DISPTT(top,geo)
+                call ffdev_energy_nb_LJ(top,geo)
 
             case default
                 call ffdev_utils_exit(DEV_ERR,1,'Unsupported nb_mode in ffdev_energy_all!')
@@ -106,62 +90,9 @@ subroutine ffdev_energy_all(top,geo,skipnb)
 
     geo%total_ene = geo%bond_ene + geo%angle_ene + geo%dih_ene + geo%impropr_ene &
                   + geo%ele14_ene + geo%rep14_ene + geo%dis14_ene  &
-                  + geo%ele_ene + geo%pen_ene + geo%ind_ene + geo%rep_ene + geo%dis_ene
+                  + geo%ele_ene + geo%rep_ene + geo%dis_ene
 
 end subroutine ffdev_energy_all
-
-! ==============================================================================
-! subroutine ffdev_energy_sapt
-! ==============================================================================
-
-subroutine ffdev_energy_sapt(top,geo)
-
-    use ffdev_topology_dat
-    use ffdev_topology
-    use ffdev_geometry_dat
-    use ffdev_utils
-    use ffdev_timers
-
-    use ffdev_nbmode_LJ
-    use ffdev_nbmode_EXP_DISPBJ
-    use ffdev_nbmode_EXP_DISPTT
-
-    implicit none
-    type(TOPOLOGY)  :: top
-    type(GEOMETRY)  :: geo
-    ! --------------------------------------------------------------------------
-
-    ! reset energy
-    geo%sapt_ele = 0.0
-    geo%sapt_pen = 0.0
-    geo%sapt_ind = 0.0
-    geo%sapt_rep = 0.0
-    geo%sapt_dis = 0.0
-    geo%sapt_total = 0.0
-
-    if( top%sapt_size .le. 0 ) return ! no SAPT list
-
-    if( top%nb_params_update ) then
-        call ffdev_topology_update_nb_params(top)
-    end if
-
-    select case(nb_mode)
-        case(NB_VDW_LJ)
-            call ffdev_energy_sapt_LJ(top,geo)
-
-        case(NB_VDW_EXP_DISPBJ)
-            call ffdev_energy_sapt_EXP_DISPBJ(top,geo)
-
-        case(NB_VDW_EXP_DISPTT)
-            call ffdev_energy_sapt_EXP_DISPTT(top,geo)
-
-        case default
-            call ffdev_utils_exit(DEV_ERR,1,'Unsupported nb_mode in ffdev_energy_sapt!')
-    end select
-
-    geo%sapt_total = geo%sapt_ele + geo%sapt_pen + geo%sapt_rep + geo%sapt_dis
-
-end subroutine ffdev_energy_sapt
 
 !===============================================================================
 ! subroutine ffdev_energy_bonds

@@ -32,8 +32,6 @@ subroutine ffdev_parameters_init()
     use ffdev_parameters_dat
     use ffdev_targetset_dat
     use ffdev_utils
-    use ffdev_atomicdata
-    use ffdev_nb2nb
 
     implicit none
     integer     :: maxnparams, i, alloc_stat
@@ -108,7 +106,7 @@ subroutine ffdev_parameters_init()
     write(DEV_OUT,30) nparams
     write(DEV_OUT,50)
 
-    call ffdev_nb2nb_init_nbtypes
+    call ffdev_parameters_init_nbtypes
     call ffdev_parameters_print_types()
     call ffdev_parameters_print_charge_stat()
     call ffdev_parameters_print_parameters(PARAMS_SUMMARY_FULL)
@@ -152,25 +150,16 @@ subroutine ffdev_parameters_reinit()
     use ffdev_parameters_dat
     use ffdev_targetset_dat
     use ffdev_utils
-    use ffdev_disp_dat
-    use ffdev_atomicdata_dat
-    use ffdev_atomicdata_db
 
     implicit none
     integer     :: i, j, k, parmid, ai, refid
     logical     :: use_vdw_eps, use_vdw_r0
-    logical     :: use_vdw_pa, use_vdw_pb, use_vdw_rc
-    logical     :: use_ele_sq, use_damp_fa, use_damp_fb, use_damp_pb, use_damp_tb, use_damp_pe
-    logical     :: use_disp_s6, use_disp_s8, use_disp_s10, use_k_exc, use_k_ind, use_zeff
-    logical     :: use_vdw_b0, use_vdw_alpha, use_vdw_alpha0
-    logical     :: use_vdw_r0free, use_vdw_pbfree, found
     ! --------------------------------------------------------------------------
 
     nparams = 0
 
     ! bond length realm ====================
     do i=1,nsets
-        if( sets(i)%top%probe_size .ne. 0 ) cycle
         do j=1,sets(i)%top%nbond_types
             parmid = find_parameter(sets(i)%top,j,0,REALM_BOND_R0)
             if( parmid .eq. 0 ) then    ! new parameter
@@ -194,7 +183,6 @@ subroutine ffdev_parameters_reinit()
 
     ! bond force realm ====================
     do i=1,nsets
-        if( sets(i)%top%probe_size .ne. 0 ) cycle
         do j=1,sets(i)%top%nbond_types
             parmid = find_parameter(sets(i)%top,j,0,REALM_BOND_K)
             if( parmid .eq. 0 ) then    ! new parameter
@@ -218,7 +206,6 @@ subroutine ffdev_parameters_reinit()
 
     ! angle realm ==========================
     do i=1,nsets
-        if( sets(i)%top%probe_size .ne. 0 ) cycle
         do j=1,sets(i)%top%nangle_types
             parmid = find_parameter(sets(i)%top,j,0,REALM_ANGLE_A0)
             if( parmid .eq. 0 ) then    ! new parameter
@@ -242,7 +229,6 @@ subroutine ffdev_parameters_reinit()
 
     ! angle force realm ====================
     do i=1,nsets
-        if( sets(i)%top%probe_size .ne. 0 ) cycle
         do j=1,sets(i)%top%nangle_types
             parmid = find_parameter(sets(i)%top,j,0,REALM_ANGLE_K)
             if( parmid .eq. 0 ) then    ! new parameter
@@ -266,7 +252,6 @@ subroutine ffdev_parameters_reinit()
 
     ! dihedral v realm =====================
     do i=1,nsets
-        if( sets(i)%top%probe_size .ne. 0 ) cycle
         do j=1,sets(i)%top%ndihedral_types
             if( sets(i)%top%dihedral_types(j)%mode .ne. DIH_COS ) cycle
             do k=1,sets(i)%top%dihedral_types(j)%n
@@ -299,7 +284,6 @@ subroutine ffdev_parameters_reinit()
 
     ! dihedral c realm =====================
     do i=1,nsets
-        if( sets(i)%top%probe_size .ne. 0 ) cycle
         do j=1,sets(i)%top%ndihedral_types
             if( sets(i)%top%dihedral_types(j)%mode .ne. DIH_GRBF ) cycle
             do k=1,sets(i)%top%dihedral_types(j)%n
@@ -332,7 +316,6 @@ subroutine ffdev_parameters_reinit()
 
     ! dihedral g realm =====================
     do i=1,nsets
-        if( sets(i)%top%probe_size .ne. 0 ) cycle
         do j=1,sets(i)%top%ndihedral_types
             if( sets(i)%top%dihedral_types(j)%mode .ne. DIH_COS ) cycle
             do k=1,sets(i)%top%dihedral_types(j)%n
@@ -365,7 +348,6 @@ subroutine ffdev_parameters_reinit()
 
     ! dihedral scee realm ==================
     do i=1,nsets
-        if( sets(i)%top%probe_size .ne. 0 ) cycle
         do j=1,sets(i)%top%ndihedral_types
             parmid = find_parameter(sets(i)%top,j,0,REALM_DIH_SCEE)
             if( parmid .eq. 0 ) then    ! new parameter
@@ -389,7 +371,6 @@ subroutine ffdev_parameters_reinit()
 
     ! dihedral scnb realm ==================
     do i=1,nsets
-        if( sets(i)%top%probe_size .ne. 0 ) cycle
         do j=1,sets(i)%top%ndihedral_types
             parmid = find_parameter(sets(i)%top,j,0,REALM_DIH_SCNB)
             if( parmid .eq. 0 ) then    ! new parameter
@@ -413,7 +394,6 @@ subroutine ffdev_parameters_reinit()
 
     ! dihedral o realm ==================
     do i=1,nsets
-        if( sets(i)%top%probe_size .ne. 0 ) cycle
         do j=1,sets(i)%top%ndihedral_types
             parmid = find_parameter(sets(i)%top,j,0,REALM_DIH_O)
             if( parmid .eq. 0 ) then    ! new parameter
@@ -437,7 +417,6 @@ subroutine ffdev_parameters_reinit()
 
     ! improper v realm ======================
     do i=1,nsets
-        if( sets(i)%top%probe_size .ne. 0 ) cycle
         do j=1,sets(i)%top%nimproper_types
             parmid = find_parameter(sets(i)%top,j,0,REALM_IMPR_V)
             if( parmid .eq. 0 ) then    ! new parameter
@@ -461,7 +440,6 @@ subroutine ffdev_parameters_reinit()
 
     ! improper g realm =====================
     do i=1,nsets
-        if( sets(i)%top%probe_size .ne. 0 ) cycle
         do j=1,sets(i)%top%nimproper_types
             parmid = find_parameter(sets(i)%top,j,0,REALM_IMPR_G)
             if( parmid .eq. 0 ) then    ! new parameter
@@ -487,33 +465,6 @@ subroutine ffdev_parameters_reinit()
 
     use_vdw_eps     = .false.
     use_vdw_r0      = .false.
-    use_vdw_alpha   = .false.
-    use_vdw_alpha0  = .false.
-
-    use_vdw_pa      = .false.
-    use_vdw_pb      = .false.
-    use_vdw_rc      = .false.
-
-    use_ele_sq      = .true.
-
-    use_damp_fa     = .false.
-    use_damp_fb     = .false.
-    use_damp_pb     = .false.
-    use_damp_tb     = .false.
-    use_damp_pe     = .false.
-
-    use_disp_s6     = .false.
-    use_disp_s8     = .false.
-    use_disp_s10    = .false.
-
-    use_k_exc       = .false.
-    use_k_ind       = .false.
-
-    use_zeff        = .false.
-    use_vdw_b0      = .false.
-
-    use_vdw_r0free  = .false.
-    use_vdw_pbfree  = .false.
 
 ! common setup
     select case(nb_mode)
@@ -522,94 +473,8 @@ subroutine ffdev_parameters_reinit()
             use_vdw_eps     = .true.
             use_vdw_r0      = .true.
 
-            if( lj_exp6_probe ) then
-                select case(lj_alpha_mode)
-                    case(LJ_ALPHA_CONST)
-                        use_vdw_alpha0  = .true.
-                     case(LJ_ALPHA_FREEOPT)
-                        use_vdw_alpha   = .true.
-                    case default
-                        call ffdev_utils_exit(DEV_ERR,1,'lj_alpha_mode not implemented in ffdev_parameters_reinit!')
-                end select
-
-                use_damp_fa     = .true.
-                use_damp_fb     = .true.
-            end if
-
-            if( atomicdata_enabled ) then
-                use_vdw_r0free = .true.
-                use_vdw_pbfree = .true.
-            end if
-
-        case(NB_VDW_EXP_DISPBJ,NB_VDW_EXP_DISPTT)
-
-            ! induction energy
-            if( ind_enabled ) then
-                use_k_ind  = .true.
-            end if
-
-            ! penetration energy
-            if( pen_enabled ) then
-                use_damp_pe = .true.
-            end if
-
-            use_damp_pb     = .true.
-
-            select case(exp_pa_mode)
-                case(EXP_PA_FREEOPT)
-                    use_vdw_pa      = .true.
-                 case(EXP_PA_CHARGES)
-                    use_k_exc       = .true.
-                    if( Zeff_mode .eq. AD_ZEFF_OPT ) then
-                        use_zeff    = .true.
-                    end if
-                case default
-                    call ffdev_utils_exit(DEV_ERR,1,'exp_pb_mode not implemented in ffdev_parameters_reinit!')
-            end select
-
-            select case(exp_pb_mode)
-                case(EXP_PB_FREEOPT)
-                    use_vdw_pb      = .true.
-                 case(EXP_PB_ADBII)
-                    if( bii_source .eq. AD_BII_B0OPT ) then
-                        use_vdw_b0 = .true.
-                    end if
-                case default
-                    call ffdev_utils_exit(DEV_ERR,1,'exp_pb_mode not implemented in ffdev_parameters_reinit!')
-            end select
-
-            use_disp_s6     = .true.
-            use_disp_s8     = .true.
-            use_disp_s10    = .true.
-
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Unsupported in ffdev_parameters_reinit IIa!')
-    end select
-
-! specific setup
-    select case(nb_mode)
-
-        case(NB_VDW_LJ)
-            ! nothing to be here
-
-        case(NB_VDW_EXP_DISPTT)
-            use_damp_tb = .true.
-
-        case(NB_VDW_EXP_DISPBJ)
-            select case(dampbj_mode)
-                case(DAMP_BJ_FREEOPT)
-                    use_vdw_rc      = .true.
-                case(DAMP_BJ_CONST)
-                    use_damp_fa     = .true.
-                case(DAMP_BJ_ADRCII)
-                    use_damp_fa     = .true.
-                    use_damp_fb     = .true.
-                case default
-                    call ffdev_utils_exit(DEV_ERR,1,'BJ damp mode not implemented in ffdev_parameters_reinit!')
-            end select
-
-        case default
-            call ffdev_utils_exit(DEV_ERR,1,'Unsupported in ffdev_parameters_reinit IIc!')
     end select
 
     if( use_vdw_eps ) then
@@ -662,390 +527,6 @@ subroutine ffdev_parameters_reinit()
                 end if
             end do
         end do
-    end if
-
-    if( use_vdw_alpha ) then
-        ! vdw alpha realm =====================
-        do i=1,nsets
-            do j=1,sets(i)%top%nnb_types
-                if( .not. ffdev_parameters_is_nbtype_used(sets(i)%top,j) ) cycle
-                parmid = find_parameter(sets(i)%top,j,0,REALM_VDW_ALPHA)
-                if( parmid .eq. 0 ) then    ! new parameter
-                    nparams = nparams + 1
-                    params(nparams)%value = sets(i)%top%nb_types(j)%alpha
-                    params(nparams)%realm = REALM_VDW_ALPHA
-                    params(nparams)%enabled = .false.
-                    params(nparams)%identity = 0
-                    params(nparams)%pn    = 0
-                    params(nparams)%ids(:) = 0
-                    params(nparams)%ids(i) = j
-                    params(nparams)%ti   = get_common_type_id(sets(i)%top,sets(i)%top%nb_types(j)%ti)
-                    params(nparams)%tj   = get_common_type_id(sets(i)%top,sets(i)%top%nb_types(j)%tj)
-                    params(nparams)%tk   = 0
-                    params(nparams)%tl   = 0
-                else
-                    params(parmid)%ids(i) = j ! parameter already exists, update link
-                end if
-            end do
-        end do
-    end if
-
-    if( use_vdw_pa ) then
-        ! rep PA realm =====================
-        do i=1,nsets
-            do j=1,sets(i)%top%natom_types
-                parmid = find_parameter(sets(i)%top,j,0,REALM_VDW_PA)
-                if( parmid .eq. 0 ) then    ! new parameter
-                    nparams = nparams + 1
-                    params(nparams)%value = sets(i)%top%atom_types(j)%PA
-                    params(nparams)%realm = REALM_VDW_PA
-                    params(nparams)%enabled = .false.
-                    params(nparams)%identity = 0
-                    params(nparams)%pn    = 0
-                    params(nparams)%ids(:) = 0
-                    params(nparams)%ids(i) = j
-                    params(nparams)%ti   = get_common_type_id(sets(i)%top,j)
-                    params(nparams)%tj   = 0
-                    params(nparams)%tk   = 0
-                    params(nparams)%tl   = 0
-                else
-                    params(parmid)%ids(i) = j ! parameter already exists, update link
-                end if
-            end do
-        end do
-    end if
-
-    if( use_vdw_pb ) then
-        ! rep PB realm =====================
-        do i=1,nsets
-            do j=1,sets(i)%top%natom_types
-                parmid = find_parameter(sets(i)%top,j,0,REALM_VDW_PB)
-                if( parmid .eq. 0 ) then    ! new parameter
-                    ! add new parameter
-                    nparams = nparams + 1
-                    params(nparams)%value = sets(i)%top%atom_types(j)%PB
-                    params(nparams)%realm = REALM_VDW_PB
-                    params(nparams)%enabled = .false.
-                    params(nparams)%identity = 0
-                    params(nparams)%pn    = 0
-                    params(nparams)%ids(:) = 0
-                    params(nparams)%ids(i) = j
-                    params(nparams)%ti   = get_common_type_id(sets(i)%top,j)
-                    params(nparams)%tj   = 0
-                    params(nparams)%tk   = 0
-                    params(nparams)%tl   = 0
-                else
-                    params(parmid)%ids(i) = j ! parameter already exists, update link
-                end if
-            end do
-        end do
-    end if
-
-    if( use_vdw_b0 .and. atomicdata_enabled ) then
-        ! rep B0 realm =====================
-        do i=1,ntypes
-            parmid = find_parameter(sets(i)%top,0,types(i)%z,REALM_VDW_B0)
-            if( parmid .eq. 0 ) then    ! new parameter
-                ! add new parameter
-                nparams = nparams + 1
-                params(nparams)%value = atomicdata_b0opt(types(i)%z)
-                params(nparams)%realm = REALM_VDW_B0
-                params(nparams)%enabled = .false.
-                params(nparams)%identity = 0
-                params(nparams)%pn      = types(i)%z
-                params(nparams)%ids(:)  = 0
-                params(nparams)%ti      = 0
-                params(nparams)%tj      = 0
-                params(nparams)%tk      = 0
-                params(nparams)%tl      = 0
-            end if
-        end do
-    end if
-
-    if( use_vdw_rc ) then
-        ! =====================
-        do i=1,nsets
-            do j=1,sets(i)%top%natom_types
-                parmid = find_parameter(sets(i)%top,j,0,REALM_VDW_RC)
-                if( parmid .eq. 0 ) then    ! new parameter
-                    ! add new parameter
-                    nparams = nparams + 1
-                    params(nparams)%value = sets(i)%top%atom_types(j)%RC
-                    params(nparams)%realm = REALM_VDW_RC
-                    params(nparams)%enabled = .false.
-                    params(nparams)%identity = 0
-                    params(nparams)%pn    = 0
-                    params(nparams)%ids(:) = 0
-                    params(nparams)%ids(i) = j
-                    params(nparams)%ti   = get_common_type_id(sets(i)%top,j)
-                    params(nparams)%tj   = 0
-                    params(nparams)%tk   = 0
-                    params(nparams)%tl   = 0
-                else
-                    params(parmid)%ids(i) = j ! parameter already exists, update link
-                end if
-            end do
-        end do
-    end if
-
-    if( use_zeff ) then
-        ! =====================
-        do j=1,ntypes
-            ! add new parameter
-            nparams = nparams + 1
-            params(nparams)%value = types(j)%Zeff
-            params(nparams)%realm = REALM_ZEFF
-            params(nparams)%enabled = .false.
-            params(nparams)%identity = 0
-            params(nparams)%pn    = 0
-            params(nparams)%ids(:) = 0
-            params(nparams)%ti   = j
-            params(nparams)%tj   = 0
-            params(nparams)%tk   = 0
-            params(nparams)%tl   = 0
-        end do
-    end if
-
-    if( use_vdw_r0free .and. atomicdata_enabled ) then
-        ! =====================
-        do j=1,ntypes
-            found = .false.
-            do k=1,j-1
-                if( types(j)%Z .eq. types(k)%Z ) then
-                    found = .true.
-                    exit
-                end if
-            end do
-
-            if( .not. found ) then
-                ! add new parameter
-                nparams = nparams + 1
-                if( (types(j)%Z .gt. VDW_RADII_MAXZ) .or. (types(j)%Z  .lt. 1) ) then
-                    call ffdev_utils_exit(DEV_ERR,1,'Z out-of-range for vdw_r0free in ffdev_parameters_reinit!')
-                end if
-                params(nparams)%value = atomicdata_vdw_r0free(types(j)%Z)
-                params(nparams)%realm = REALM_VDW_R0FREE
-                params(nparams)%enabled = .false.
-                params(nparams)%identity = 0
-                params(nparams)%pn    = 0
-                params(nparams)%ids(:) = 0
-                params(nparams)%ti   = j
-                params(nparams)%tj   = 0
-                params(nparams)%tk   = 0
-                params(nparams)%tl   = 0
-            end if
-        end do
-    end if
-
-    if( use_vdw_pbfree .and. atomicdata_enabled ) then
-        ! =====================
-        do j=1,ntypes
-            found = .false.
-            do k=1,j-1
-                if( types(j)%Z .eq. types(k)%Z ) then
-                    found = .true.
-                    exit
-                end if
-            end do
-
-            if( .not. found ) then
-                ! add new parameter
-                nparams = nparams + 1
-                if( (types(j)%Z .gt. VDW_RADII_MAXZ) .or. (types(j)%Z  .lt. 1) ) then
-                    call ffdev_utils_exit(DEV_ERR,1,'Z out-of-range for vdw_ppbfree in ffdev_parameters_reinit!')
-                end if
-                params(nparams)%value = atomicdata_vdw_pbfree(types(j)%Z)
-                params(nparams)%realm = REALM_VDW_PBFREE
-                params(nparams)%enabled = .false.
-                params(nparams)%identity = 0
-                params(nparams)%pn    = 0
-                params(nparams)%ids(:) = 0
-                params(nparams)%ti   = j
-                params(nparams)%tj   = 0
-                params(nparams)%tk   = 0
-                params(nparams)%tl   = 0
-            end if
-        end do
-    end if
-
-    if( use_ele_sq ) then
-        ! =====================
-        nparams = nparams + 1
-        params(nparams)%value = ele_qscale
-        params(nparams)%realm = REALM_ELE_SQ
-        params(nparams)%enabled = .false.
-        params(nparams)%identity = 0
-        params(nparams)%pn    = 0
-        params(nparams)%ids(:) = 0
-        params(nparams)%ti   = 0
-        params(nparams)%tj   = 0
-        params(nparams)%tk   = 0
-        params(nparams)%tl   = 0
-    end if
-
-    if( use_damp_pb ) then
-        ! =====================
-        nparams = nparams + 1
-        params(nparams)%value = damp_pb
-        params(nparams)%realm = REALM_DAMP_PB
-        params(nparams)%enabled = .false.
-        params(nparams)%identity = 0
-        params(nparams)%pn    = 0
-        params(nparams)%ids(:) = 0
-        params(nparams)%ti   = 0
-        params(nparams)%tj   = 0
-        params(nparams)%tk   = 0
-        params(nparams)%tl   = 0
-    end if
-
-    if( use_damp_tb ) then
-        ! =====================
-        nparams = nparams + 1
-        params(nparams)%value = damp_tb
-        params(nparams)%realm = REALM_DAMP_TB
-        params(nparams)%enabled = .false.
-        params(nparams)%identity = 0
-        params(nparams)%pn    = 0
-        params(nparams)%ids(:) = 0
-        params(nparams)%ti   = 0
-        params(nparams)%tj   = 0
-        params(nparams)%tk   = 0
-        params(nparams)%tl   = 0
-    end if
-
-    if( use_damp_pe ) then
-        ! =====================
-        nparams = nparams + 1
-        params(nparams)%value = damp_pe
-        params(nparams)%realm = REALM_DAMP_PE
-        params(nparams)%enabled = .false.
-        params(nparams)%identity = 0
-        params(nparams)%pn    = 0
-        params(nparams)%ids(:) = 0
-        params(nparams)%ti   = 0
-        params(nparams)%tj   = 0
-        params(nparams)%tk   = 0
-        params(nparams)%tl   = 0
-    end if
-
-    if( use_damp_fa ) then
-        ! =====================
-        nparams = nparams + 1
-        params(nparams)%value = damp_fa
-        params(nparams)%realm = REALM_DAMP_FA
-        params(nparams)%enabled = .false.
-        params(nparams)%identity = 0
-        params(nparams)%pn    = 0
-        params(nparams)%ids(:) = 0
-        params(nparams)%ti   = 0
-        params(nparams)%tj   = 0
-        params(nparams)%tk   = 0
-        params(nparams)%tl   = 0
-    end if
-
-    if( use_damp_fb ) then
-        ! =====================
-        nparams = nparams + 1
-        params(nparams)%value = damp_fb
-        params(nparams)%realm = REALM_DAMP_FB
-        params(nparams)%enabled = .false.
-        params(nparams)%identity = 0
-        params(nparams)%pn    = 0
-        params(nparams)%ids(:) = 0
-        params(nparams)%ti   = 0
-        params(nparams)%tj   = 0
-        params(nparams)%tk   = 0
-        params(nparams)%tl   = 0
-    end if
-
-    if( use_disp_s6 ) then
-        ! =====================
-        nparams = nparams + 1
-        params(nparams)%value = disp_s6
-        params(nparams)%realm = REALM_DISP_S6
-        params(nparams)%enabled = .false.
-        params(nparams)%identity = 0
-        params(nparams)%pn    = 0
-        params(nparams)%ids(:) = 0
-        params(nparams)%ti   = 0
-        params(nparams)%tj   = 0
-        params(nparams)%tk   = 0
-        params(nparams)%tl   = 0
-    end if
-
-    if( use_disp_s8 ) then
-        ! =====================
-        nparams = nparams + 1
-        params(nparams)%value = disp_s8
-        params(nparams)%realm = REALM_DISP_S8
-        params(nparams)%enabled = .false.
-        params(nparams)%identity = 0
-        params(nparams)%pn    = 0
-        params(nparams)%ids(:) = 0
-        params(nparams)%ti   = 0
-        params(nparams)%tj   = 0
-        params(nparams)%tk   = 0
-        params(nparams)%tl   = 0
-    end if
-
-    if( use_disp_s10 ) then
-        ! =====================
-        nparams = nparams + 1
-        params(nparams)%value = disp_s10
-        params(nparams)%realm = REALM_DISP_S10
-        params(nparams)%enabled = .false.
-        params(nparams)%identity = 0
-        params(nparams)%pn    = 0
-        params(nparams)%ids(:) = 0
-        params(nparams)%ti   = 0
-        params(nparams)%tj   = 0
-        params(nparams)%tk   = 0
-        params(nparams)%tl   = 0
-    end if
-
-    if( use_k_exc ) then
-        ! =====================
-        nparams = nparams + 1
-        params(nparams)%value = k_exc
-        params(nparams)%realm = REALM_K_EXC
-        params(nparams)%enabled = .false.
-        params(nparams)%identity = 0
-        params(nparams)%pn    = 0
-        params(nparams)%ids(:) = 0
-        params(nparams)%ti   = 0
-        params(nparams)%tj   = 0
-        params(nparams)%tk   = 0
-        params(nparams)%tl   = 0
-    end if
-
-    if( use_k_ind ) then
-        ! =====================
-        nparams = nparams + 1
-        params(nparams)%value = k_ind
-        params(nparams)%realm = REALM_K_IND
-        params(nparams)%enabled = .false.
-        params(nparams)%identity = 0
-        params(nparams)%pn    = 0
-        params(nparams)%ids(:) = 0
-        params(nparams)%ti   = 0
-        params(nparams)%tj   = 0
-        params(nparams)%tk   = 0
-        params(nparams)%tl   = 0
-    end if
-
-    if( use_vdw_alpha0 ) then
-        ! =====================
-        nparams = nparams + 1
-        params(nparams)%value = exp6_alpha
-        params(nparams)%realm = REALM_VDW_ALPHA0
-        params(nparams)%enabled = .false.
-        params(nparams)%identity = 0
-        params(nparams)%pn    = 0
-        params(nparams)%ids(:) = 0
-        params(nparams)%ti   = 0
-        params(nparams)%tj   = 0
-        params(nparams)%tk   = 0
-        params(nparams)%tl   = 0
     end if
 
     nparams = nparams + 1
@@ -1199,18 +680,6 @@ integer function find_parameter(top,id,pn,realm)
 
     find_parameter = 0
 
-    if( realm .eq. REALM_VDW_B0 ) then
-        do i=1,nparams
-            if( params(i)%realm .ne. realm ) cycle
-            ! PN is Z
-            if( params(i)%pn .eq. pn ) then
-                find_parameter = i
-                return
-            end if
-        end do
-        return
-    end if
-
     ! find global type ids for given parameter realm
     select case(realm)
         case(REALM_BOND_R0,REALM_BOND_K)
@@ -1230,11 +699,9 @@ integer function find_parameter(top,id,pn,realm)
             tj = get_common_type_id(top,top%improper_types(id)%tj)
             tk = get_common_type_id(top,top%improper_types(id)%tk)
             tl = get_common_type_id(top,top%improper_types(id)%tl)
-        case(REALM_VDW_EPS,REALM_VDW_R0,REALM_VDW_ALPHA)
+        case(REALM_VDW_EPS,REALM_VDW_R0)
             ti = get_common_type_id(top,top%nb_types(id)%ti)
             tj = get_common_type_id(top,top%nb_types(id)%tj)
-        case(REALM_VDW_PA,REALM_VDW_PB,REALM_VDW_RC)
-            ti = get_common_type_id(top,id)
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Not implemented in find_parameter I!')
     end select
@@ -1269,14 +736,10 @@ integer function find_parameter(top,id,pn,realm)
                      (params(i)%tk .eq. tk) .and. (params(i)%tl .eq. ti)) ) then
                         find_parameter = i
                 end if
-            case(REALM_VDW_EPS,REALM_VDW_R0,REALM_VDW_ALPHA)
+            case(REALM_VDW_EPS,REALM_VDW_R0)
                 if( ((params(i)%ti .eq. ti) .and. (params(i)%tj .eq. tj)) .or. &
                     ((params(i)%ti .eq. tj) .and. (params(i)%tj .eq. ti)) ) then
                         find_parameter = i
-                end if
-            case(REALM_VDW_PA,REALM_VDW_PB,REALM_VDW_RC)
-                if( params(i)%ti .eq. ti ) then
-                    find_parameter = i
                 end if
             case default
                 call ffdev_utils_exit(DEV_ERR,1,'Not implemented in find_parameter II!')
@@ -1337,31 +800,15 @@ integer function find_parameter_by_ids(realm,pn,ti,tj,tk,tl)
                         find_parameter_by_ids = i
                         return
                 end if
-            case(REALM_VDW_EPS,REALM_VDW_R0,REALM_VDW_ALPHA)
+            case(REALM_VDW_EPS,REALM_VDW_R0)
                 if( ((params(i)%ti .eq. ti) .and. (params(i)%tj .eq. tj)) .or. &
                     ((params(i)%ti .eq. tj) .and. (params(i)%tj .eq. ti)) ) then
                         find_parameter_by_ids = i
                         return
                 end if
-            case(REALM_VDW_PA,REALM_VDW_PB,REALM_VDW_RC,REALM_ZEFF)
-                if( params(i)%ti .eq. ti ) then
-                    find_parameter_by_ids = i
-                    return
-                end if
-           case(REALM_ELE_SQ,REALM_DAMP_FA,REALM_DAMP_FB, &
-                REALM_DAMP_PB,REALM_DAMP_TB,REALM_DAMP_PE, &
-                REALM_DISP_S6,REALM_DISP_S8,REALM_DISP_S10,REALM_K_EXC,REALM_K_IND, &
-                REALM_GLB_SCEE,REALM_GLB_SCNB)
+           case(REALM_GLB_SCEE,REALM_GLB_SCNB)
                 find_parameter_by_ids = i
                 return
-           case(REALM_VDW_B0,REALM_VDW_ALPHA0)
-                find_parameter_by_ids = i
-                return
-            case(REALM_VDW_R0FREE,REALM_VDW_PBFREE)
-                if( params(i)%ti .eq. ti ) then
-                    find_parameter_by_ids = i
-                    return
-                end if
             case default
                 call ffdev_utils_exit(DEV_ERR,1,'Not implemented in find_parameter_by_ids!')
         end select
@@ -1506,20 +953,13 @@ subroutine ffdev_parameters_gen_unique_types()
             call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate memory for type ids!')
         end if
         types(i)%ids(:) = 0
-        types(i)%probe = .false.
         do j=1,nsets
             do k=1,sets(j)%top%natom_types
                 if( types(i)%name .eq. sets(j)%top%atom_types(k)%name ) then
                     types(i)%ids(j) = k
                     types(i)%z = sets(j)%top%atom_types(k)%z
                     types(i)%mass = sets(j)%top%atom_types(k)%mass
-                    ! this is cumulative set - if any is probe
-                    types(i)%probe = types(i)%probe .or. sets(j)%top%atom_types(k)%probe
                     sets(j)%top%atom_types(k)%glbtypeid = i
-                    types(i)%PA   = 0.0d0
-                    types(i)%PB   = 0.0d0
-                    types(i)%RC   = 0.0d0
-                    types(i)%Zeff = types(i)%z
                     exit
                 end if
             end do
@@ -1546,8 +986,6 @@ character(80) function ffdev_parameters_pac_source_to_string(pac_source)
             ffdev_parameters_pac_source_to_string = 'topology'
         case(PAC_SOURCE_GEO)
             ffdev_parameters_pac_source_to_string = 'geometry'
-        case(PAC_SOURCE_GEO_HIRSHFELD)
-            ffdev_parameters_pac_source_to_string = 'hirshfeld'
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Not implemented in ffdev_parameters_pac_source_to_string!')
     end select
@@ -1572,8 +1010,6 @@ integer function ffdev_parameters_pac_source_from_string(string)
             ffdev_parameters_pac_source_from_string = PAC_SOURCE_TOPOLOGY
         case('geometry')
             ffdev_parameters_pac_source_from_string = PAC_SOURCE_GEO
-        case('hirshfeld')
-            ffdev_parameters_pac_source_from_string = PAC_SOURCE_GEO_HIRSHFELD
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Not implemented "' // trim(string) //'" in ffdev_parameters_pac_source_from_string!')
     end select
@@ -1629,27 +1065,6 @@ subroutine ffdev_parameters_update_charge_stat()
                     do j=1,sets(i)%top%natoms
                         ti  = sets(i)%top%atoms(j)%typeid
                         q   = sets(i)%geo(k)%sup_chrg(j)
-                        gti = sets(i)%top%atom_types(ti)%glbtypeid
-                        types(gti)%qcount = types(gti)%qcount + 1
-                        if( types(gti)%qcount .eq. 1 ) then
-                            types(gti)%minq = q
-                            types(gti)%maxq = q
-                        end if
-                        if( q .gt. types(gti)%maxq ) types(gti)%maxq = q
-                        if( q .lt. types(gti)%minq ) types(gti)%minq = q
-                        types(gti)%aveq = types(gti)%aveq + q
-                        types(gti)%sdq  = types(gti)%sdq + q**2
-                    end do
-                end do
-            end do
-        case(PAC_SOURCE_GEO_HIRSHFELD)
-            ! get data
-            do i=1,nsets
-                do k=1,sets(i)%ngeos
-                    if( .not. sets(i)%geo(k)%sup_hirshfeld_loaded ) cycle
-                    do j=1,sets(i)%top%natoms
-                        ti  = sets(i)%top%atoms(j)%typeid
-                        q   = sets(i)%geo(k)%sup_hirshfeld(j)
                         gti = sets(i)%top%atom_types(ti)%glbtypeid
                         types(gti)%qcount = types(gti)%qcount + 1
                         if( types(gti)%qcount .eq. 1 ) then
@@ -1823,9 +1238,8 @@ subroutine ffdev_parameters_save_amber(name)
 
     use ffdev_parameters_dat
     use ffdev_targetset_dat
+    use ffdev_topology_dat
     use ffdev_utils
-    use ffdev_nb2nb
-    use ffdev_nb2nb_dat
 
     implicit none
     character(*)    :: name
@@ -2396,63 +1810,15 @@ integer function ffdev_parameters_get_realmid(realm)
             ffdev_parameters_get_realmid = REALM_VDW_EPS
         case('vdw_r0')
             ffdev_parameters_get_realmid = REALM_VDW_R0
-        case('vdw_alpha')
-            ffdev_parameters_get_realmid = REALM_VDW_ALPHA
-        case('vdw_alpha0')
-            ffdev_parameters_get_realmid = REALM_VDW_ALPHA0
-
-        case('vdw_pa')
-            ffdev_parameters_get_realmid = REALM_VDW_PA
-        case('vdw_pb')
-            ffdev_parameters_get_realmid = REALM_VDW_PB
-        case('vdw_b0')
-            ffdev_parameters_get_realmid = REALM_VDW_B0
-        case('vdw_rc')
-            ffdev_parameters_get_realmid = REALM_VDW_RC
-
-        case('ele_sq')
-            ffdev_parameters_get_realmid = REALM_ELE_SQ
-
-        case('damp_fa')
-            ffdev_parameters_get_realmid = REALM_DAMP_FA
-        case('damp_fb')
-            ffdev_parameters_get_realmid = REALM_DAMP_FB
-        case('damp_pb')
-            ffdev_parameters_get_realmid = REALM_DAMP_PB
-        case('damp_tb')
-            ffdev_parameters_get_realmid = REALM_DAMP_TB
-        case('damp_pe')
-            ffdev_parameters_get_realmid = REALM_DAMP_PE
-
-        case('disp_s6')
-            ffdev_parameters_get_realmid = REALM_DISP_S6
-        case('disp_s8')
-            ffdev_parameters_get_realmid = REALM_DISP_S8
-        case('disp_s10')
-            ffdev_parameters_get_realmid = REALM_DISP_S10
 
         case('pac')
             ffdev_parameters_get_realmid = REALM_PAC
-
-        case('zeff')
-            ffdev_parameters_get_realmid = REALM_ZEFF
 
         case('glb_scee')
             ffdev_parameters_get_realmid = REALM_GLB_SCEE
 
         case('glb_scnb')
             ffdev_parameters_get_realmid = REALM_GLB_SCNB
-
-        case('k_exc')
-            ffdev_parameters_get_realmid = REALM_K_EXC
-
-        case('k_ind')
-            ffdev_parameters_get_realmid = REALM_K_IND
-
-        case('vdw_r0free')
-            ffdev_parameters_get_realmid = REALM_VDW_R0FREE
-        case('vdw_pbfree')
-            ffdev_parameters_get_realmid = REALM_VDW_PBFREE
 
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Not implemented in ffdev_parameters_get_realmid (' // trim(realm) // ')!')
@@ -2503,60 +1869,14 @@ character(MAX_PATH) function ffdev_parameters_get_realm_name(realmid)
             ffdev_parameters_get_realm_name = 'vdw_eps'
         case(REALM_VDW_R0)
             ffdev_parameters_get_realm_name = 'vdw_r0'
-        case(REALM_VDW_ALPHA)
-            ffdev_parameters_get_realm_name = 'vdw_alpha'
-        case(REALM_VDW_ALPHA0)
-            ffdev_parameters_get_realm_name = 'vdw_alpha0'
 
-        case(REALM_VDW_PA)
-            ffdev_parameters_get_realm_name = 'vdw_pa'
-        case(REALM_VDW_PB)
-            ffdev_parameters_get_realm_name = 'vdw_pb'
-        case(REALM_VDW_B0)
-            ffdev_parameters_get_realm_name = 'vdw_b0'
-        case(REALM_VDW_RC)
-            ffdev_parameters_get_realm_name = 'vdw_rc'
-
-        case(REALM_ELE_SQ)
-            ffdev_parameters_get_realm_name = 'ele_sq'
         case(REALM_PAC)
             ffdev_parameters_get_realm_name = 'pac'
-        case(REALM_ZEFF)
-            ffdev_parameters_get_realm_name = 'zeff'
-
-        case(REALM_DAMP_FA)
-            ffdev_parameters_get_realm_name = 'damp_fa'
-        case(REALM_DAMP_FB)
-            ffdev_parameters_get_realm_name = 'damp_fb'
-        case(REALM_DAMP_PB)
-            ffdev_parameters_get_realm_name = 'damp_pb'
-        case(REALM_DAMP_TB)
-            ffdev_parameters_get_realm_name = 'damp_tb'
-        case(REALM_DAMP_PE)
-            ffdev_parameters_get_realm_name = 'damp_pe'
-
-        case(REALM_DISP_S6)
-            ffdev_parameters_get_realm_name = 'disp_s6'
-        case(REALM_DISP_S8)
-            ffdev_parameters_get_realm_name = 'disp_s8'
-        case(REALM_DISP_S10)
-            ffdev_parameters_get_realm_name = 'disp_s10'
 
         case(REALM_GLB_SCEE)
             ffdev_parameters_get_realm_name = 'glb_scee'
         case(REALM_GLB_SCNB)
             ffdev_parameters_get_realm_name = 'glb_scnb'
-
-        case(REALM_K_EXC)
-            ffdev_parameters_get_realm_name = 'k_exc'
-
-        case(REALM_K_IND)
-            ffdev_parameters_get_realm_name = 'k_ind'
-
-        case(REALM_VDW_R0FREE)
-            ffdev_parameters_get_realm_name = 'vdw_r0free'
-        case(REALM_VDW_PBFREE)
-            ffdev_parameters_get_realm_name = 'vdw_pbfree'
 
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Not implemented in ffdev_parameters_get_realm_name!')
@@ -2592,23 +1912,11 @@ real(DEVDP) function ffdev_parameters_get_realm_scaling(realmid)
             ! nothing to do
         case(REALM_IMPR_G)
             ffdev_parameters_get_realm_scaling = DEV_R2D
-        case(REALM_VDW_EPS,REALM_VDW_R0,REALM_VDW_ALPHA,REALM_VDW_ALPHA0)
+        case(REALM_VDW_EPS,REALM_VDW_R0)
             ! nothing to do
-        case(REALM_VDW_PA,REALM_VDW_PB,REALM_VDW_B0,REALM_VDW_RC)
-            ! nothing to do
-        case(REALM_ELE_SQ,REALM_PAC,REALM_ZEFF)
-            ! nothing to do
-        case(REALM_DAMP_FA,REALM_DAMP_FB,REALM_DAMP_PB,REALM_DAMP_TB,REALM_DAMP_PE)
-            ! nothing to do
-        case(REALM_DISP_S6,REALM_DISP_S8,REALM_DISP_S10)
+        case(REALM_PAC)
             ! nothing to do
         case(REALM_GLB_SCEE,REALM_GLB_SCNB)
-            ! nothing to do
-        case(REALM_K_EXC,REALM_K_IND)
-            ! nothing to do
-        case(REALM_VDW_R0FREE)
-            ! nothing to do
-        case(REALM_VDW_PBFREE)
             ! nothing to do
         case default
             write(DEV_ERR,*) 'realmid = ', realmid
@@ -2879,7 +2187,6 @@ subroutine ffdev_parameters_to_tops
     use ffdev_targetset_dat
     use ffdev_topology
     use ffdev_utils
-    use ffdev_atomicdata_db
 
     implicit none
     integer         :: i,j,k,ai,ndep,refid
@@ -3050,70 +2357,8 @@ subroutine ffdev_parameters_to_tops
                             ffdev_parameters_is_parameter_enabled(i)
                     end if
                 end do
-            case(REALM_VDW_ALPHA)
-                do j=1,nsets
-                    if( params(i)%ids(j) .ne. 0 ) then
-                        sets(j)%top%nb_types(params(i)%ids(j))%alpha = params(i)%value
-                        sets(j)%top%nb_types(params(i)%ids(j))%ffoptactive = &
-                            sets(j)%top%nb_types(params(i)%ids(j))%ffoptactive .or. &
-                            ffdev_parameters_is_parameter_enabled(i)
-                    end if
-                end do
-            case(REALM_VDW_ALPHA0)
-                exp6_alpha = params(i)%value
-
-            case(REALM_VDW_PA)
-                do j=1,nsets
-                    if( params(i)%ids(j) .ne. 0 ) then
-                        sets(j)%top%atom_types(params(i)%ids(j))%PA = params(i)%value
-                        sets(j)%top%atom_types(params(i)%ids(j))%ffoptactive = &
-                            sets(j)%top%atom_types(params(i)%ids(j))%ffoptactive .or. &
-                            ffdev_parameters_is_parameter_enabled(i)
-                    end if
-                end do
-            case(REALM_VDW_PB)
-                do j=1,nsets
-                    if( params(i)%ids(j) .ne. 0 ) then
-                        sets(j)%top%atom_types(params(i)%ids(j))%PB = params(i)%value
-                        sets(j)%top%atom_types(params(i)%ids(j))%ffoptactive = &
-                            sets(j)%top%atom_types(params(i)%ids(j))%ffoptactive .or. &
-                            ffdev_parameters_is_parameter_enabled(i)
-                    end if
-                end do
-            case(REALM_VDW_B0)
-                atomicdata_b0opt(params(i)%pn) = params(i)%value
-            case(REALM_VDW_RC)
-                do j=1,nsets
-                    if( params(i)%ids(j) .ne. 0 ) then
-                        sets(j)%top%atom_types(params(i)%ids(j))%RC = params(i)%value
-                        sets(j)%top%atom_types(params(i)%ids(j))%ffoptactive = &
-                            sets(j)%top%atom_types(params(i)%ids(j))%ffoptactive .or. &
-                            ffdev_parameters_is_parameter_enabled(i)
-                    end if
-                end do
 
         ! single parameters
-            case(REALM_ELE_SQ)
-                ele_qscale = params(i)%value
-
-            case(REALM_DAMP_FA)
-                damp_fa = params(i)%value
-            case(REALM_DAMP_FB)
-                damp_fb = params(i)%value
-            case(REALM_DAMP_PB)
-                damp_pb = params(i)%value
-            case(REALM_DAMP_TB)
-                damp_tb = params(i)%value
-            case(REALM_DAMP_PE)
-                damp_pe = params(i)%value
-
-            case(REALM_DISP_S6)
-                disp_s6 = params(i)%value
-            case(REALM_DISP_S8)
-                disp_s8 = params(i)%value
-            case(REALM_DISP_S10)
-                disp_s10 = params(i)%value
-
             case(REALM_GLB_SCEE)
                 if( params(i)%value .ne. 0.0d0 ) then
                     glb_iscee = 1.0d0 / params(i)%value
@@ -3126,25 +2371,6 @@ subroutine ffdev_parameters_to_tops
                 else
                     glb_iscnb = 0.0d0
                 end if
-
-            case(REALM_K_EXC)
-                k_exc = params(i)%value
-
-            case(REALM_K_IND)
-                k_ind = params(i)%value
-
-            case(REALM_ZEFF)
-                do j=1,ntypes
-                    if( j .eq. params(i)%ti ) then
-                        types(j)%Zeff = params(i)%value
-                    end if
-                end do
-
-            case(REALM_VDW_R0FREE)
-                atomicdata_vdw_r0free(types(params(i)%ti)%Z) = params(i)%value
-
-            case(REALM_VDW_PBFREE)
-                atomicdata_vdw_pbfree(types(params(i)%ti)%Z) = params(i)%value
 
         ! PAC - partial atomic charges
             case(REALM_PAC)
@@ -3265,73 +2491,16 @@ subroutine ffdev_params_reset_ranges
     MaxVdwEps    =       2.0d0
     MinVdwR0     =       0.5d0
     MaxVdwR0     =       6.0d0
-    MinVdwAlpha  =      10.0d0
-    MaxVdwAlpha  =      18.0d0
-    MinVdwAlpha0 =      10.0d0
-    MaxVdwAlpha0 =      18.0d0
-
-! non-bonded ABC
-    MinVdwPA     =      0.0d0
-    MaxVdwPA     =     20.0d0
-
-    MinVdwPB     =      1.0d0
-    MaxVdwPB     =      6.0d0
-
-    MinVdwB0     =      1.0d0
-    MaxVdwB0     =      6.0d0
-
-    MinVdwRC     =      0.0d0
-    MaxVdwRC     =      5.0d0
-
-! non-bonded scaling factors
-    MinEleSQ     =      0.0d0
-    MaxEleSQ     =      3.0d0
 
 ! partial atomic charges
     MinPAC       =     -2.0d0
     MaxPAC       =      2.0d0
 
- ! zeff has special margins
-    MinZeff       =     1.0d0
-    MaxZeff       =    89.0d0
-
-! vdW interactions
-    MinDampFA    =      0.0d0
-    MaxDampFA    =      2.0d0
-    MinDampFB    =      0.0d0
-    MaxDampFB    =      6.0d0
-
-    MinDampPB    =      0.5d0
-    MaxDampPB    =      1.5d0
-    MinDampTB    =      0.5d0
-    MaxDampTB    =      1.5d0
-    MinDampPE    =      0.5d0
-    MaxDampPE    =      1.5d0
-
-! dispersion scaling
-    MinDispS6    =      0.0d0
-    MaxDispS6    =     10.0d0
-    MinDispS8    =      0.0d0
-    MaxDispS8    =     10.0d0
-    MinDispS10   =      0.0d0
-    MaxDispS10   =     10.0d0
-
+! 1-4 scaling
     MinGlbSCEE   =      0.0d0
     MaxGlbSCEE   =      4.0d0
     MinGlbSCNB   =      0.0d0
     MaxGlbSCNB   =      4.0d0
-
-! exchange and induction factors
-    MinKExc      =     -15.0d0
-    MaxKExc      =      15.0d0
-    MinKInd      =     -15.0d0
-    MaxKInd      =      15.0d0
-
-    MinVdwR0Free  =      2.0d0
-    MaxVdwR0Free  =      5.0d0
-
-    MinVdwPBFree  =      2.0d0
-    MaxVdwPBFree  =      4.0d0
 
 end subroutine ffdev_params_reset_ranges
 
@@ -3379,55 +2548,18 @@ subroutine ffdev_params_print_ranges
 end subroutine ffdev_params_print_ranges
 
 ! ==============================================================================
-! subroutine ffdev_params_get_lower_bounds
-! ==============================================================================
-
-subroutine ffdev_params_get_lower_bounds(tmpx)
-
-    use ffdev_parameters_dat
-    use ffdev_targetset_dat
-    use ffdev_topology
-    use ffdev_utils
-    use ffdev_atomicdata
-
-    implicit none
-    real(DEVDP)     :: tmpx(:)
-    ! --------------------------------------------
-    integer         :: i, id
-    ! --------------------------------------------------------------------------
-
-    id = 0
-    do i=1,nparams
-        if( .not. params(i)%enabled ) cycle
-        id = id + 1
-        if( params(i)%realm .ne. REALM_ZEFF ) then
-            tmpx(id) = ffdev_params_get_lower_bound(params(i)%realm)
-        else
-            tmpx(id) = ffdev_atomicdata_get_min_Zeff(params(i)%ti)
-        end if
-    end do
-    if( id .ne. nactparms ) stop ! safety fuse
-
-end subroutine ffdev_params_get_lower_bounds
-
-! ==============================================================================
 ! function ffdev_params_get_lower_bound_for_prms
 ! ==============================================================================
 
 real(DEVDP) function ffdev_params_get_lower_bound_for_prms(idx)
 
     use ffdev_parameters_dat
-    use ffdev_atomicdata
 
     implicit none
     integer         :: idx
     ! --------------------------------------------------------------------------
-
-    if( params(idx)%realm .ne. REALM_ZEFF ) then
-        ffdev_params_get_lower_bound_for_prms = ffdev_params_get_lower_bound(params(idx)%realm)
-    else
-        ffdev_params_get_lower_bound_for_prms = ffdev_atomicdata_get_min_Zeff(params(idx)%ti)
-    end if
+    
+    ffdev_params_get_lower_bound_for_prms = ffdev_params_get_lower_bound(params(idx)%realm)
 
 end function ffdev_params_get_lower_bound_for_prms
 
@@ -3474,40 +2606,6 @@ real(DEVDP) function ffdev_params_get_lower_bound(realm)
             ffdev_params_get_lower_bound = MinVdwEps
         case(REALM_VDW_R0)
             ffdev_params_get_lower_bound = MinVdwR0
-        case(REALM_VDW_ALPHA)
-            ffdev_params_get_lower_bound = MinVdwAlpha
-        case(REALM_VDW_ALPHA0)
-            ffdev_params_get_lower_bound = MinVdwAlpha0
-
-        case(REALM_VDW_PA)
-            ffdev_params_get_lower_bound = MinVdwPA
-        case(REALM_VDW_PB)
-            ffdev_params_get_lower_bound = MinVdwPB
-        case(REALM_VDW_B0)
-            ffdev_params_get_lower_bound = MinVdwB0
-        case(REALM_VDW_RC)
-            ffdev_params_get_lower_bound = MinVdwRC
-
-        case(REALM_ELE_SQ)
-            ffdev_params_get_lower_bound = MinEleSQ
-
-        case(REALM_DAMP_FA)
-            ffdev_params_get_lower_bound = MinDampFA
-        case(REALM_DAMP_FB)
-            ffdev_params_get_lower_bound = MinDampFB
-        case(REALM_DAMP_PB)
-            ffdev_params_get_lower_bound = MinDampPB
-        case(REALM_DAMP_TB)
-            ffdev_params_get_lower_bound = MinDampTB
-        case(REALM_DAMP_PE)
-            ffdev_params_get_lower_bound = MinDampPE
-
-        case(REALM_DISP_S6)
-            ffdev_params_get_lower_bound = MinDispS6
-        case(REALM_DISP_S8)
-            ffdev_params_get_lower_bound = MinDispS8
-        case(REALM_DISP_S10)
-            ffdev_params_get_lower_bound = MinDispS10
 
         case(REALM_GLB_SCEE)
             ffdev_params_get_lower_bound = MinGlbSCEE
@@ -3516,20 +2614,6 @@ real(DEVDP) function ffdev_params_get_lower_bound(realm)
 
         case(REALM_PAC)
             ffdev_params_get_lower_bound = MinPAC
-
-        case(REALM_ZEFF)
-            ffdev_params_get_lower_bound = MinZeff
-
-        case(REALM_K_EXC)
-            ffdev_params_get_lower_bound = MinKExc
-
-        case(REALM_K_IND)
-            ffdev_params_get_lower_bound = MinKInd
-
-        case(REALM_VDW_R0FREE)
-            ffdev_params_get_lower_bound = MinVdwR0Free
-        case(REALM_VDW_PBFREE)
-            ffdev_params_get_lower_bound = MinVdwPBFree
 
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Not implemented in ffdev_params_get_lower_bounds')
@@ -3581,40 +2665,6 @@ subroutine ffdev_params_set_lower_bound(realm,mvalue)
             MinVdwEps = mvalue
         case(REALM_VDW_R0)
             MinVdwR0 = mvalue
-        case(REALM_VDW_ALPHA)
-            MinVdwAlpha = mvalue
-        case(REALM_VDW_ALPHA0)
-            MinVdwAlpha0 = mvalue
-
-        case(REALM_VDW_PA)
-            MinVdwPA = mvalue
-        case(REALM_VDW_PB)
-            MinVdwPB = mvalue
-        case(REALM_VDW_B0)
-            MinVdwB0 = mvalue
-        case(REALM_VDW_RC)
-            MinVdwRC = mvalue
-
-        case(REALM_ELE_SQ)
-            MinEleSQ = mvalue
-
-        case(REALM_DAMP_FA)
-            MinDampFA = mvalue
-        case(REALM_DAMP_FB)
-            MinDampFB = mvalue
-        case(REALM_DAMP_PB)
-            MinDampPB = mvalue
-        case(REALM_DAMP_TB)
-            MinDampTB = mvalue
-        case(REALM_DAMP_PE)
-            MinDampPE = mvalue
-
-        case(REALM_DISP_S6)
-            MinDispS6 = mvalue
-        case(REALM_DISP_S8)
-            MinDispS8 = mvalue
-        case(REALM_DISP_S10)
-            MinDispS10 = mvalue
 
         case(REALM_GLB_SCEE)
             MinGlbSCEE = mvalue
@@ -3623,19 +2673,6 @@ subroutine ffdev_params_set_lower_bound(realm,mvalue)
 
         case(REALM_PAC)
             MinPAC = mvalue
-        case(REALM_ZEFF)
-            MinZeff = mvalue
-
-        case(REALM_K_EXC)
-            MinKExc = mvalue
-
-        case(REALM_K_IND)
-            MinKInd = mvalue
-
-        case(REALM_VDW_R0FREE)
-            MinVdwR0Free = mvalue
-        case(REALM_VDW_PBFREE)
-            MinVdwPBFree = mvalue
 
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Not implemented in ffdev_params_set_lower_bound')
@@ -3644,55 +2681,18 @@ subroutine ffdev_params_set_lower_bound(realm,mvalue)
 end subroutine ffdev_params_set_lower_bound
 
 ! ==============================================================================
-! subroutine ffdev_params_get_upper_bounds
-! ==============================================================================
-
-subroutine ffdev_params_get_upper_bounds(tmpx)
-
-    use ffdev_parameters_dat
-    use ffdev_targetset_dat
-    use ffdev_topology
-    use ffdev_utils
-
-    implicit none
-    real(DEVDP)     :: tmpx(:)
-    ! --------------------------------------------
-    integer         :: i, id
-    ! --------------------------------------------------------------------------
-
-    id = 0
-    do i=1,nparams
-        if( .not. params(i)%enabled ) cycle
-        id = id + 1
-        if( params(i)%realm .ne. REALM_ZEFF ) then
-            tmpx(id) = ffdev_params_get_upper_bound(params(i)%realm)
-        else
-            ! upper limit for effective nuclear charge is the number of protons
-            tmpx(id) = types(params(i)%ti)%z
-        end if
-    end do
-    if( id .ne. nactparms ) stop ! safety fuse
-
-end subroutine ffdev_params_get_upper_bounds
-
-! ==============================================================================
 ! function ffdev_params_get_upper_bound_for_prms
 ! ==============================================================================
 
 real(DEVDP) function ffdev_params_get_upper_bound_for_prms(idx)
 
     use ffdev_parameters_dat
-    use ffdev_atomicdata
 
     implicit none
     integer         :: idx
     ! --------------------------------------------------------------------------
 
-    if( params(idx)%realm .ne. REALM_ZEFF ) then
-        ffdev_params_get_upper_bound_for_prms = ffdev_params_get_upper_bound(params(idx)%realm)
-    else
-        ffdev_params_get_upper_bound_for_prms =  types(params(idx)%ti)%z
-    end if
+    ffdev_params_get_upper_bound_for_prms = ffdev_params_get_upper_bound(params(idx)%realm)
 
 end function ffdev_params_get_upper_bound_for_prms
 
@@ -3739,40 +2739,6 @@ real(DEVDP) function ffdev_params_get_upper_bound(realm)
             ffdev_params_get_upper_bound = MaxVdwEps
         case(REALM_VDW_R0)
             ffdev_params_get_upper_bound = MaxVdwR0
-        case(REALM_VDW_ALPHA)
-            ffdev_params_get_upper_bound = MaxVdwAlpha
-       case(REALM_VDW_ALPHA0)
-            ffdev_params_get_upper_bound = MaxVdwAlpha0
-
-        case(REALM_VDW_PA)
-            ffdev_params_get_upper_bound = MaxVdwPA
-        case(REALM_VDW_PB)
-            ffdev_params_get_upper_bound = MaxVdwPB
-        case(REALM_VDW_B0)
-            ffdev_params_get_upper_bound = MaxVdwB0
-        case(REALM_VDW_RC)
-            ffdev_params_get_upper_bound = MaxVdwRC
-
-        case(REALM_ELE_SQ)
-            ffdev_params_get_upper_bound = MaxEleSQ
-
-        case(REALM_DAMP_FA)
-            ffdev_params_get_upper_bound = MaxDampFA
-        case(REALM_DAMP_FB)
-            ffdev_params_get_upper_bound = MaxDampFB
-        case(REALM_DAMP_PB)
-            ffdev_params_get_upper_bound = MaxDampPB
-        case(REALM_DAMP_TB)
-            ffdev_params_get_upper_bound = MaxDampTB
-        case(REALM_DAMP_PE)
-            ffdev_params_get_upper_bound = MaxDampPE
-
-        case(REALM_DISP_S6)
-            ffdev_params_get_upper_bound = MaxDispS6
-        case(REALM_DISP_S8)
-            ffdev_params_get_upper_bound = MaxDispS8
-        case(REALM_DISP_S10)
-            ffdev_params_get_upper_bound = MaxDispS10
 
         case(REALM_GLB_SCEE)
             ffdev_params_get_upper_bound = MaxGlbSCEE
@@ -3781,18 +2747,6 @@ real(DEVDP) function ffdev_params_get_upper_bound(realm)
 
         case(REALM_PAC)
             ffdev_params_get_upper_bound = MaxPAC
-        case(REALM_ZEFF)
-            ffdev_params_get_upper_bound = MaxZeff
-
-        case(REALM_K_EXC)
-            ffdev_params_get_upper_bound = MaxKExc
-        case(REALM_K_IND)
-            ffdev_params_get_upper_bound = MaxKInd
-
-        case(REALM_VDW_R0FREE)
-            ffdev_params_get_upper_bound = MaxVdwR0Free
-        case(REALM_VDW_PBFREE)
-            ffdev_params_get_upper_bound = MaxVdwPBFree
 
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Not implemented in ffdev_params_get_upper_bounds')
@@ -3844,40 +2798,6 @@ subroutine ffdev_params_set_upper_bound(realm,mvalue)
             MaxVdwEps = mvalue
         case(REALM_VDW_R0)
             MaxVdwR0 = mvalue
-        case(REALM_VDW_ALPHA)
-            MaxVdwAlpha = mvalue
-        case(REALM_VDW_ALPHA0)
-            MaxVdwAlpha0 = mvalue
-
-        case(REALM_VDW_PA)
-            MaxVdwPA = mvalue
-        case(REALM_VDW_PB)
-            MaxVdwPB = mvalue
-        case(REALM_VDW_B0)
-            MaxVdwB0 = mvalue
-        case(REALM_VDW_RC)
-            MaxVdwRC = mvalue
-
-        case(REALM_ELE_SQ)
-            MaxEleSQ = mvalue
-
-        case(REALM_DAMP_FA)
-            MaxDampFA = mvalue
-        case(REALM_DAMP_FB)
-            MaxDampFB = mvalue
-        case(REALM_DAMP_PB)
-            MaxDampPB = mvalue
-        case(REALM_DAMP_TB)
-            MaxDampTB = mvalue
-        case(REALM_DAMP_PE)
-            MaxDampPE = mvalue
-
-        case(REALM_DISP_S6)
-            MaxDispS6 = mvalue
-        case(REALM_DISP_S8)
-            MaxDispS8 = mvalue
-        case(REALM_DISP_S10)
-            MaxDispS10 = mvalue
 
         case(REALM_GLB_SCEE)
             MaxGlbSCEE = mvalue
@@ -3886,18 +2806,6 @@ subroutine ffdev_params_set_upper_bound(realm,mvalue)
 
         case(REALM_PAC)
             MaxPAC = mvalue
-        case(REALM_ZEFF)
-            MaxZeff = mvalue
-
-        case(REALM_K_EXC)
-            MaxKExc = mvalue
-        case(REALM_K_IND)
-            MaxKInd = mvalue
-
-        case(REALM_VDW_R0FREE)
-            MaxVdwR0Free = mvalue
-        case(REALM_VDW_PBFREE)
-            MaxVdwPBFree = mvalue
 
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Not implemented in ffdev_params_set_upper_bound')
@@ -4160,7 +3068,6 @@ subroutine ffdev_parameters_error_only(prms,errfcetot,opterr)
     use ffdev_errors_dat
     use ffdev_errors
     use ffdev_targetset
-    use ffdev_xdm
 
     implicit none
     real(DEVDP)         :: prms(:)
@@ -4231,6 +3138,162 @@ recursive function ffdev_prameters_get_root_parameter(idx) result(rst)
     rst = ffdev_prameters_get_root_parameter(params(idx)%identity)
 
 end function ffdev_prameters_get_root_parameter
+
+! ==============================================================================
+! function ffdev_parameters_init_nbtypes
+! ==============================================================================
+
+subroutine ffdev_parameters_init_nbtypes
+
+    use ffdev_parameters_dat
+    use ffdev_utils
+    use ffdev_targetset_dat
+
+    implicit none
+    ! --------------------------------------------
+    integer         :: i,j,idx,alloc_status,gti,gtj,k,l
+    ! --------------------------------------------------------------------------
+
+    if( ApplyCombiningRules ) then
+        nnb_types = ntypes
+    else
+        nnb_types = ntypes * (ntypes - 1) / 2 + ntypes
+    end if
+
+    ! allocate working array
+    allocate(nb_types(nnb_types),stat=alloc_status)
+    if( alloc_status .ne. 0 ) then
+        call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate data for nb_types in ffdev_parameters_init_nbtypes!')
+    end if
+
+    idx = 1
+    do i=1,ntypes
+        do j=i,ntypes
+            if( ApplyCombiningRules ) then
+                if( i .ne. j ) cycle
+            end if
+            nb_types(idx)%gti   = i
+            nb_types(idx)%gtj   = j
+            nb_types(idx)%R0NB  = 0
+            nb_types(idx)%EpsNB = 0
+            nb_types(idx)%setid = 0
+            nb_types(idx)%nbt   = 0
+            nb_types(idx)%num   = 0
+            idx = idx + 1
+        end do
+    end do
+
+    ! count nb_types
+    do i=1,nsets
+        do j=1,sets(i)%top%nnb_types
+            gti = sets(i)%top%atom_types(sets(i)%top%nb_types(j)%ti)%glbtypeid
+            gtj = sets(i)%top%atom_types(sets(i)%top%nb_types(j)%tj)%glbtypeid
+
+            do k=1,nnb_types
+                if( ApplyCombiningRules ) then
+                    ! any of the nbpair
+                    if( ( (nb_types(k)%gti .eq. gti) .or. (nb_types(k)%gtj .eq. gtj) ) .or. &
+                        ( (nb_types(k)%gti .eq. gtj) .or. (nb_types(k)%gtj .eq. gti) ) ) then
+                        ! count all valid NB pairs
+                        do l=1,sets(i)%top%nb_size
+                            if( sets(i)%top%nb_list(l)%nbt .eq. j ) then
+                                nb_types(k)%num = nb_types(k)%num + 1
+                            end if
+                        end do
+                    end if
+                else
+                    ! explicit pair
+                    if( ( (nb_types(k)%gti .eq. gti) .and. (nb_types(k)%gtj .eq. gtj) ) .or. &
+                        ( (nb_types(k)%gti .eq. gtj) .and. (nb_types(k)%gtj .eq. gti) ) ) then
+                        ! count all valid NB pairs
+                        do l=1,sets(i)%top%nb_size
+                            if( sets(i)%top%nb_list(l)%nbt .eq. j ) then
+                                nb_types(k)%num = nb_types(k)%num + 1
+                            end if
+                        end do
+                    end if
+                end if
+            end do
+        end do
+    end do
+
+end subroutine ffdev_parameters_init_nbtypes
+
+! ==============================================================================
+! function ffdev_parameters_gather_nbtypes
+! ==============================================================================
+
+subroutine ffdev_parameters_gather_nbtypes
+
+    use ffdev_parameters_dat
+    use ffdev_targetset_dat
+    use ffdev_utils
+
+    implicit none
+    ! --------------------------------------------
+    integer         :: i,j,k
+    integer         :: gti,gtj
+    ! --------------------------------------------------------------------------
+
+    ! reset setid
+    do k=1,nnb_types
+        nb_types(k)%setid = 0
+    end do
+
+    ! get data
+    do i=1,nsets
+        do j=1,sets(i)%top%nnb_types
+            gti = sets(i)%top%atom_types(sets(i)%top%nb_types(j)%ti)%glbtypeid
+            gtj = sets(i)%top%atom_types(sets(i)%top%nb_types(j)%tj)%glbtypeid
+
+            do k=1,nnb_types
+                if( nb_types(k)%setid .ne. 0 ) cycle
+                if( ((nb_types(k)%gti .eq. gti) .and. (nb_types(k)%gtj .eq. gtj)) .or. &
+                    ((nb_types(k)%gti .eq. gtj) .and. (nb_types(k)%gtj .eq. gti)) ) then
+                    nb_types(k)%setid = i
+                    nb_types(k)%nbt   = j
+                    exit
+                end if
+            end do
+        end do
+    end do
+
+end subroutine ffdev_parameters_gather_nbtypes
+
+! ==============================================================================
+! function ffdev_parameters_scatter_nbtypes
+! ==============================================================================
+
+subroutine ffdev_parameters_scatter_nbtypes
+
+    use ffdev_parameters_dat
+    use ffdev_targetset_dat
+    use ffdev_utils
+
+    implicit none
+    ! --------------------------------------------
+    integer         :: i,j,k
+    integer         :: gti,gtj
+    ! --------------------------------------------------------------------------
+
+    do i=1,nsets
+        do j=1,sets(i)%top%nnb_types
+            gti = sets(i)%top%atom_types(sets(i)%top%nb_types(j)%ti)%glbtypeid
+            gtj = sets(i)%top%atom_types(sets(i)%top%nb_types(j)%tj)%glbtypeid
+
+            do k=1,nnb_types
+                if( ((nb_types(k)%gti .eq. gti) .and. (nb_types(k)%gtj .eq. gtj)) .or. &
+                    ((nb_types(k)%gti .eq. gtj) .and. (nb_types(k)%gtj .eq. gti)) ) then
+                    sets(i)%top%nb_types(j)%r0  = nb_types(k)%R0NB
+                    sets(i)%top%nb_types(j)%eps = nb_types(k)%EpsNB
+                    exit
+                end if
+            end do
+            sets(i)%top%nb_params_update = .true.
+        end do
+    end do
+
+end subroutine ffdev_parameters_scatter_nbtypes
 
 ! ------------------------------------------------------------------------------
 

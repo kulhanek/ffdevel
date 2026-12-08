@@ -64,16 +64,6 @@ subroutine ffdev_parameters_ctrl_control(fin)
         if( len_trim(string) .eq. 0 ) string = "-generic-"
         write(DEV_OUT,245) trim(string)
     !-------
-        string = LoadSAPT
-        if( len_trim(string) .eq. 0 ) string = "-generic-"
-        write(DEV_OUT,445) trim(string)
-    !-------
-        string = LoadProbe
-        if( len_trim(string) .eq. 0 ) string = "-generic-"
-        write(DEV_OUT,255) trim(string)
-    !-------
-        write(DEV_OUT,265) max_probe_energy
-    !-------
         string = LoadCharges
         if( len_trim(string) .eq. 0 ) string = "-generic-"
         write(DEV_OUT,235) trim(string)
@@ -144,36 +134,6 @@ subroutine ffdev_parameters_ctrl_control(fin)
         write(DEV_OUT,245) trim(string)
     end if
 
-    ! setup sapt, which should be loaded
-    if( prmfile_get_string_by_key(fin,'load_sapt',LoadSAPT) ) then
-        write(DEV_OUT,440) trim(LoadSAPT)
-    else
-        string = LoadSAPT
-        if( len_trim(string) .eq. 0 ) string = "-generic-"
-        write(DEV_OUT,445) trim(string)
-    end if
-
-    ! setup energy, which should be loaded for probes
-    if( prmfile_get_string_by_key(fin,'load_probe',LoadProbe) ) then
-        write(DEV_OUT,250) trim(LoadProbe)
-    else
-        string = LoadProbe
-        if( len_trim(string) .eq. 0 ) string = "-generic-"
-        write(DEV_OUT,255) trim(string)
-    end if
-
-    if( prmfile_get_real8_by_key(fin,'max_probe_energy', max_probe_energy)) then
-        write(DEV_OUT,260) max_probe_energy
-    else
-        write(DEV_OUT,265) max_probe_energy
-    end if
-
-    if( prmfile_get_real8_by_key(fin,'exp6_alpha0', exp6_alpha)) then
-        write(DEV_OUT,460) exp6_alpha
-    else
-        write(DEV_OUT,465) exp6_alpha
-    end if
-
     ! setup charges, which should be loaded
     if( prmfile_get_string_by_key(fin,'load_charges',LoadCharges) ) then
         write(DEV_OUT,230) trim(LoadCharges)
@@ -228,15 +188,6 @@ subroutine ffdev_parameters_ctrl_control(fin)
 240  format ('Load energy (load_energy)                = ',A12)
 245  format ('Load energy (load_energy)                = ',A12,'                (default)')
 
-440  format ('Load SAPT (load_sapt)                    = ',A12)
-445  format ('Load SAPT (load_sapt)                    = ',A12,'                (default)')
-
-250  format ('Load probe energy (load_probe)           = ',A12)
-255  format ('Load probe energy (load_probe)           = ',A12,'                (default)')
-
-260  format ('Max probe energy (max_probe_energy)      = ',F12.3)
-265  format ('Max probe energy (max_probe_energy)      = ',F12.3,'                (default)')
-
 230  format ('Load charges (load_charges)              = ',A12)
 235  format ('Load charges (load_charges)              = ',A12,'                (default)')
 
@@ -245,9 +196,6 @@ subroutine ffdev_parameters_ctrl_control(fin)
 
 340  format ('Show PAC statistics (show_pac)           = ',A12)
 345  format ('Show PAC statistics (show_pac)           = ',A12,'                (default)')
-
-460  format ('Value of Exp6 alpha0 (exp6_alpha0)       = ',F12.3)
-465  format ('Value of Exp6 alpha0 (exp6_alpha0)       = ',F12.3,'                (default)')
 
 end subroutine ffdev_parameters_ctrl_control
 
@@ -514,9 +462,6 @@ subroutine ffdev_parameters_ctrl_ffmanip(fin,exec)
     use ffdev_parameters_dat
     use prmfile
     use ffdev_utils
-    use ffdev_disp_control
-    use ffdev_buried_control
-    use ffdev_atomicdata_control
 
     implicit none
     type(PRMFILE_TYPE)  :: fin
@@ -545,12 +490,6 @@ subroutine ffdev_parameters_ctrl_ffmanip(fin,exec)
                 call ffdev_parameters_ctrl_realms(fin)
             case('setprms')
                 call ffdev_parameters_ctrl_setprms(fin,exec)
-            case('disp')
-                call ffdev_disp_ctrl(fin,exec)
-            case('buried')
-                call ffdev_buried_ctrl(fin,exec)
-            case('atomicdata')
-                call ffdev_atomicdata_ctrl(fin,exec)
             case('files')
                 call ffdev_parameters_ctrl_files_exec(fin,exec)
         end select
@@ -571,16 +510,10 @@ subroutine ffdev_parameters_ctrl_nbsetup(fin,exec)
     use prmfile
     use ffdev_utils
     use ffdev_topology
-    use ffdev_topology_tt
-    use ffdev_topology_bj
     use ffdev_topology_lj
-    use ffdev_topology_exp
-    use ffdev_topology_pen
-    use ffdev_topology_ind
     use ffdev_topology_dat
     use ffdev_targetset
     use ffdev_targetset_dat
-    use ffdev_nb2nb
 
     implicit none
     type(PRMFILE_TYPE)  :: fin
@@ -589,12 +522,8 @@ subroutine ffdev_parameters_ctrl_nbsetup(fin,exec)
     logical                     :: changed
     character(PRMFILE_MAX_PATH) :: string
     integer                     :: i
-    integer                     :: ldampbj_mode,lexp_pb_mode
-    integer                     :: from_nb_mode,to_nb_mode,lpen_mode,lind_mode
-    integer                     :: lcomb_rules,lexp_mode
-    integer                     :: lexp_pa_mode
-    logical                     :: lpen_enabled,lind_enabled,llj_exp6_probe
-    integer                     :: llj_alpha_mode
+    integer                     :: from_nb_mode,to_nb_mode
+    integer                     :: lcomb_rules
     ! --------------------------------------------------------------------------
 
     write(DEV_OUT,*)
@@ -603,36 +532,12 @@ subroutine ffdev_parameters_ctrl_nbsetup(fin,exec)
     if( .not. prmfile_open_section(fin,'nbsetup') ) then
         write(DEV_OUT,25) ffdev_topology_nb_mode_to_string(nb_mode)
 
-        if( nb_mode .eq. NB_VDW_EXP_DISPBJ .or. nb_mode .eq. NB_VDW_EXP_DISPTT ) then
-            write(DEV_OUT,85)  ffdev_topology_EXP_exp_mode_to_string(exp_mode)
-            write(DEV_OUT,65)  ffdev_topology_EXP_pa_mode_to_string(exp_pa_mode)
-            write(DEV_OUT,75)  ffdev_topology_EXP_pb_mode_to_string(exp_pb_mode)
-            write(DEV_OUT,95)  prmfile_onoff(pen_enabled)
-            write(DEV_OUT,125) ffdev_topology_PEN_mode_to_string(pen_mode)
-            write(DEV_OUT,215) prmfile_onoff(ind_enabled)
-            write(DEV_OUT,225) ffdev_topology_IND_mode_to_string(ind_mode)
-        end if
-
-        if( nb_mode .eq. NB_VDW_EXP_DISPBJ ) then
-            write(DEV_OUT,45) ffdev_topology_BJ_dampbj_mode_to_string(dampbj_mode)
-        end if
-
         if( nb_mode .eq. NB_VDW_LJ ) then
             ! ApplyCombiningRules - it is set later
             ! if( ApplyCombiningRules ) then
                 write(DEV_OUT,35) ffdev_topology_LJ_comb_rules_to_string(lj_comb_rules)
             ! end if
-            write(DEV_OUT,235) prmfile_onoff(lj_exp6_probe)
-            if( lj_exp6_probe ) then
-                write(DEV_OUT,245) ffdev_topology_LJ_alpha_mode_to_string(lj_alpha_mode)
-            end if
         end if
-
-        write(DEV_OUT,505) prmfile_onoff(mmd3_enabled)
-        write(DEV_OUT,515) prmfile_onoff(xdm_enabled)
-        write(DEV_OUT,525) prmfile_onoff(disp_enabled)
-        write(DEV_OUT,535) prmfile_onoff(atomicdata_enabled)
-        write(DEV_OUT,545) prmfile_onoff(buried_enabled)
         return
     end if
 
@@ -652,101 +557,7 @@ subroutine ffdev_parameters_ctrl_nbsetup(fin,exec)
     end if
 
 ! ---------------------------
-    if( (to_nb_mode .eq. NB_VDW_EXP_DISPTT) .or. (to_nb_mode .eq. NB_VDW_EXP_DISPBJ) ) then
-
-    ! EXP
-        if( prmfile_get_string_by_key(fin,'exp_mode', string)) then
-            lexp_mode = ffdev_topology_EXP_exp_mode_from_string(string)
-            write(DEV_OUT,80) ffdev_topology_EXP_exp_mode_to_string(lexp_mode)
-            if( exec ) then
-                exp_mode = lexp_mode
-                changed = .true.
-            end if
-        else
-            write(DEV_OUT,85) ffdev_topology_EXP_exp_mode_to_string(exp_mode)
-        end if
-        if( prmfile_get_string_by_key(fin,'exp_pa_mode', string)) then
-            lexp_pa_mode = ffdev_topology_EXP_pa_mode_from_string(string)
-            write(DEV_OUT,60) ffdev_topology_EXP_pa_mode_to_string(lexp_pa_mode)
-            if( exec ) then
-                exp_pa_mode = lexp_pa_mode
-                changed = .true.
-            end if
-        else
-            write(DEV_OUT,65) ffdev_topology_EXP_pa_mode_to_string(exp_pa_mode)
-        end if
-        if( prmfile_get_string_by_key(fin,'exp_pb_mode', string)) then
-            lexp_pb_mode = ffdev_topology_EXP_pb_mode_from_string(string)
-            write(DEV_OUT,70) ffdev_topology_EXP_pb_mode_to_string(lexp_pb_mode)
-            if( exec ) then
-                exp_pb_mode = lexp_pb_mode
-                changed = .true.
-            end if
-        else
-            write(DEV_OUT,75) ffdev_topology_EXP_pb_mode_to_string(exp_pb_mode)
-        end if
-
-    ! PEN
-        if( prmfile_get_logical_by_key(fin,'pen_enabled', lpen_enabled)) then
-            write(DEV_OUT,90) prmfile_onoff(lpen_enabled)
-            if( exec ) then
-                pen_enabled = lpen_enabled
-                changed = .true.
-            end if
-        else
-            write(DEV_OUT,95) prmfile_onoff(pen_enabled)
-        end if
-    !----------
-        if( prmfile_get_string_by_key(fin,'pen_mode', string)) then
-            lpen_mode = ffdev_topology_PEN_mode_from_string(string)
-            write(DEV_OUT,120) ffdev_topology_PEN_mode_to_string(lpen_mode)
-            if( exec ) then
-                pen_mode = lpen_mode
-                changed = .true.
-            end if
-        else
-            write(DEV_OUT,125) ffdev_topology_PEN_mode_to_string(pen_mode)
-        end if
-
-   ! IND
-        if( prmfile_get_logical_by_key(fin,'ind_enabled', lind_enabled)) then
-            write(DEV_OUT,210) prmfile_onoff(lind_enabled)
-            if( exec ) then
-                ind_enabled = lind_enabled
-                changed = .true.
-            end if
-        else
-            write(DEV_OUT,215) prmfile_onoff(ind_enabled)
-        end if
-    !----------
-        if( prmfile_get_string_by_key(fin,'ind_mode', string)) then
-            lind_mode = ffdev_topology_IND_mode_from_string(string)
-            write(DEV_OUT,220) ffdev_topology_IND_mode_to_string(lind_mode)
-            if( exec ) then
-                ind_mode = lind_mode
-                changed = .true.
-            end if
-        else
-            write(DEV_OUT,225) ffdev_topology_IND_mode_to_string(ind_mode)
-        end if
-
-    end if
-
-! ---------------------------
-    if( to_nb_mode .eq. NB_VDW_EXP_DISPBJ ) then
-        if( prmfile_get_string_by_key(fin,'dampbj_mode', string)) then
-            ldampbj_mode = ffdev_topology_BJ_dampbj_mode_from_string(string)
-            write(DEV_OUT,40) ffdev_topology_BJ_dampbj_mode_to_string(ldampbj_mode)
-            if( exec ) then
-                dampbj_mode = ldampbj_mode
-                changed = .true.
-            end if
-        else
-            write(DEV_OUT,45) ffdev_topology_BJ_dampbj_mode_to_string(dampbj_mode)
-        end if
-    end if
-
-
+    
 ! ---------------------------
     if( to_nb_mode .eq. NB_VDW_LJ ) then
         ! ApplyCombiningRules - it is set later
@@ -762,27 +573,6 @@ subroutine ffdev_parameters_ctrl_nbsetup(fin,exec)
                 write(DEV_OUT,35) ffdev_topology_LJ_comb_rules_to_string(lj_comb_rules)
             end if
         !end if
-        if( prmfile_get_logical_by_key(fin,'lj_exp6_probe', llj_exp6_probe)) then
-            write(DEV_OUT,230) prmfile_onoff(llj_exp6_probe)
-            if( exec ) then
-                lj_exp6_probe = llj_exp6_probe
-                changed = .true.
-            end if
-        else
-            write(DEV_OUT,235) prmfile_onoff(lj_exp6_probe)
-        end if
-        if(  lj_exp6_probe .or. llj_exp6_probe ) then
-            if( prmfile_get_string_by_key(fin,'lj_alpha_mode', string)) then
-                llj_alpha_mode = ffdev_topology_LJ_alpha_mode_from_string(string)
-                write(DEV_OUT,240) ffdev_topology_LJ_alpha_mode_to_string(llj_alpha_mode)
-                if( exec ) then
-                    lj_alpha_mode = llj_alpha_mode
-                    changed = .true.
-                end if
-            else
-                write(DEV_OUT,245) ffdev_topology_LJ_alpha_mode_to_string(lj_alpha_mode)
-            end if
-        end if
     end if
 
 ! ---------------------------
@@ -812,51 +602,6 @@ subroutine ffdev_parameters_ctrl_nbsetup(fin,exec)
 
  30 format('LJ combining rules (lj_comb_rules) = ',A)
  35 format('LJ combining rules (lj_comb_rules) = ',A33,' (current)')
-
- 40 format('BJ damping mode (dampbj_mode)      = ',A)
- 45 format('BJ damping mode (dampbj_mode)      = ',A33,' (current)')
-
- 80 format('EXP mode (exp_mode)                = ',A)
- 85 format('EXP mode (exp_mode)                = ',A33,' (current)')
-
- 60 format('EXP PA mode (exp_pa_mode)          = ',A)
- 65 format('EXP PA mode (exp_pa_mode)          = ',A33,' (current)')
-
- 70 format('EXP PB mode (exp_pb_mode)          = ',A)
- 75 format('EXP PB mode (exp_pb_mode)          = ',A33,' (current)')
-
- 90 format('Penetration energy (pen_enabled)   = ',A)
- 95 format('Penetration energy (pen_enabled)   = ',A33,' (current)')
-
-120 format('Pen energy mode (pen_mode)         = ',A)
-125 format('Pen energy mode (pen_mode)         = ',A33,' (current)')
-
-210 format('Induction energy (ind_enabled)     = ',A)
-215 format('Induction energy (ind_enabled)     = ',A33,' (current)')
-
-220 format('Induction energy mode (ind_mode)   = ',A)
-225 format('Induction energy mode (ind_mode)   = ',A33,' (current)')
-
-230 format('LJ Exp6 probe (lj_exp6_probe)      = ',A)
-235 format('LJ Exp6 probe (lj_exp6_probe)      = ',A33,' (current)')
-
-240 format('LJ Exp6 alpha mode (lj_alpha_mode) = ',A)
-245 format('LJ Exp6 alpha mode (lj_alpha_mode) = ',A33,' (current)')
-
-500 format('MMD3 enabled (mmd3_enabled)        = ',A)
-505 format('MMD3 enabled (mmd3_enabled)        = ',A33,' (current)')
-
-510 format('XDM enabled (xdm_enabled)          = ',A)
-515 format('XDM enabled (xdm_enabled)          = ',A33,' (current)')
-
-520 format('DISP enabled (disp_enabled)        = ',A)
-525 format('DISP enabled (disp_enabled)        = ',A33,' (current)')
-
-530 format('AtomidDB (atomicdata_enabled)      = ',A)
-535 format('AtomidDB (atomicdata_enabled)      = ',A33,' (current)')
-
-540 format('Burried enabled (buried_enabled)   = ',A)
-545 format('Burried enabled (buried_enabled)   = ',A33,' (current)')
 
  15 format('=== SET ',I2.2)
 
@@ -923,19 +668,7 @@ subroutine ffdev_parameters_ctrl_setprms(fin,exec)
                 read(line,*,err=100,end=100) realm, k2, sti, stj, stk, stl, k3, pn, lvalue
             case(REALM_VDW_EPS,REALM_VDW_R0)
                 read(line,*,err=100,end=100) realm, k2, sti, stj, k3, lvalue
-            case(REALM_VDW_PA,REALM_VDW_PB,REALM_VDW_RC)
-                read(line,*,err=100,end=100) realm, k2, sti, k3, lvalue
-            case(REALM_VDW_B0)
-                read(line,*,err=100,end=100) realm, k3, pn, lvalue
-            case(REALM_ELE_SQ)
-                read(line,*,err=100,end=100) realm, k3, lvalue
-            case(REALM_DAMP_FA,REALM_DAMP_FB,REALM_DAMP_PB,REALM_DAMP_TB,REALM_DAMP_PE)
-                read(line,*,err=100,end=100) realm, k3, lvalue
-            case(REALM_DISP_S6,REALM_DISP_S8,REALM_DISP_S10)
-                read(line,*,err=100,end=100) realm, k3, lvalue
             case(REALM_GLB_SCEE,REALM_GLB_SCNB)
-                read(line,*,err=100,end=100) realm, k3, lvalue
-            case(REALM_K_EXC,REALM_K_IND)
                 read(line,*,err=100,end=100) realm, k3, lvalue
             case default
                 call ffdev_utils_exit(DEV_ERR,1,'Not implemented in ffdev_parameters_ctrl_setprms!')
@@ -1798,7 +1531,6 @@ subroutine change_realms(realm,enable,options,nchanged)
     use ffdev_parameters
     use ffdev_parameters_dat
     use ffdev_utils
-    use ffdev_buried_dat
 
     implicit none
     character(*)    :: realm
@@ -1856,10 +1588,10 @@ subroutine change_realms(realm,enable,options,nchanged)
 ! ------------------
     else if( is_realm_option(options,'pn') ) then
         select case(realmid)
-            case(REALM_DIH_V,REALM_DIH_C,REALM_DIH_G,REALM_VDW_B0)
+            case(REALM_DIH_V,REALM_DIH_C,REALM_DIH_G)
                 call change_dih_realm_pn(realmid,enable,options,nchanged)
             case default
-                call ffdev_utils_exit(DEV_ERR,1,'Option ''pn'' can be used only with dih_v, dih_c, dih_g, wdv_b0')
+                call ffdev_utils_exit(DEV_ERR,1,'Option ''pn'' can be used only with dih_v, dih_c, dih_g')
         end select
 ! ------------------
     else if( is_realm_option(options,'like') ) then
@@ -1896,49 +1628,12 @@ subroutine change_realms(realm,enable,options,nchanged)
                 call ffdev_utils_exit(DEV_ERR,1,'Option ''unlike'' can be used only with vdw_eps and wdv_r0')
         end select
 ! ------------------
-    else if( is_realm_option(options,'buried') ) then
-        select case(realmid)
-            case(REALM_VDW_EPS,REALM_VDW_R0)
-                do i=1,nparams
-                    if( params(i)%realm .eq. realmid ) then
-                        ! 0.0 - buried, 1.0 - exposed
-                        if( (buried_atoms(params(i)%ti)%weight .gt. 0.5d0) .and. &
-                            (buried_atoms(params(i)%tj)%weight .gt. 0.5d0) ) cycle
-                        if( params(i)%identity .eq. 0 ) then
-                            params(i)%enabled = enable
-                            nchanged = nchanged + 1
-                        end if
-                    end if
-                end do
-            case(REALM_VDW_PA,REALM_VDW_PB)
-                do i=1,nparams
-                    if( params(i)%realm .eq. realmid ) then
-                        ! 0.0 - buried, 1.0 - exposed
-                        if( buried_atoms(params(i)%ti)%weight .gt. 0.5d0 ) cycle
-                        if( params(i)%identity .eq. 0 ) then
-                            params(i)%enabled = enable
-                            nchanged = nchanged + 1
-                        end if
-                    end if
-                end do
-            case default
-                call ffdev_utils_exit(DEV_ERR,1,'Option ''buried'' can be used only with vdw_eps, wdv_r0, vdw_pa and vdw_pb')
-        end select
-! ------------------
     else if( is_realm_option(options,'type') ) then
         select case(realmid)
-            case(REALM_VDW_PA,REALM_VDW_PB,REALM_PAC)
+            case(REALM_PAC)
                 call change_realm_type(realmid,enable,options,nchanged)
             case default
-                call ffdev_utils_exit(DEV_ERR,1,'Option ''type'' can be used only with vdw_pa, vdw_pb, and pac')
-        end select
-! ------------------
-    else if( is_realm_option(options,'Z') ) then
-        select case(realmid)
-            case(REALM_VDW_B0)
-                call change_dih_realm_Z_for_vdw_b0(realmid,enable,options,nchanged)
-            case default
-                call ffdev_utils_exit(DEV_ERR,1,'Option ''Z'' can be used only with vdw_b0')
+                call ffdev_utils_exit(DEV_ERR,1,'Option ''type'' can be used only with pac')
         end select
 ! ------------------
     else if( is_realm_option(options,'types') ) then

@@ -95,7 +95,6 @@ subroutine ffdev_err_zerograd_error(err_item,opterr)
     nele = 0
     totgrms = 0.0d0
     do i=1,nsets
-        if( sets(i)%top%probe_size .ne. 0 ) cycle   ! skip probes
         if( sets(i)%top%natoms .le. 1 ) cycle       ! at least two atoms for gradient
 
         do j=1,sets(i)%ngeos
@@ -154,7 +153,6 @@ subroutine ffdev_err_zerograd_summary(err_item)
     totw = 0
     totgrms = 0.0d0
     do i=1,nsets
-        if( sets(i)%top%probe_size .ne. 0 ) cycle   ! skip probes
         if( sets(i)%top%natoms .le. 1 ) cycle       ! at least two atoms for gradient
 
         do j=1,sets(i)%ngeos

@@ -75,7 +75,7 @@ subroutine ffdev_err_mue_error(err_item,opterr)
 
     do i=1,nsets
         ! use only sets, which can provide reliable energy
-        if( .not. ( (sets(i)%nrefs .ge. 1) .or. (sets(i)%top%probe_size .gt. 0) ) ) cycle
+        if( .not. ( sets(i)%nrefs .ge. 1 ) ) cycle
 
         do j=1,sets(i)%ngeos
             ! ------------------------------------------------------------------

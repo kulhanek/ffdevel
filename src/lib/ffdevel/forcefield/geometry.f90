@@ -48,8 +48,6 @@ subroutine ffdev_geometry_init(geo)
     geo%dis14_ene = 0
 
     geo%ele_ene = 0
-    geo%pen_ene = 0
-    geo%ind_ene = 0
     geo%rep_ene = 0
     geo%dis_ene = 0
 
@@ -59,21 +57,7 @@ subroutine ffdev_geometry_init(geo)
     geo%trg_energy = 0
     geo%weight = 1.0
 
-    geo%sapt_ele = 0.0
-    geo%sapt_pen = 0.0
-    geo%sapt_ind = 0.0
-    geo%sapt_rep = 0.0
-    geo%sapt_dis = 0.0
-    geo%sapt_total = 0.0
-
-    geo%trg_sapt_loaded = .false.
-    geo%trg_sapt_ele    = 0
-    geo%trg_sapt_exc    = 0
-    geo%trg_sapt_ind    = 0
-    geo%trg_sapt_dis    = 0
-
     geo%trg_ene_loaded      = .false.
-    geo%trg_ene_generic     = .false.
     geo%trg_crd_loaded      = .false.
     geo%trg_grd_loaded      = .false.
     geo%trg_hess_loaded     = .false.
@@ -83,16 +67,7 @@ subroutine ffdev_geometry_init(geo)
     geo%trg_crd_optfailed   = .false.
     geo%esp_npoints         = 0
 
-    geo%sup_xdm_loaded   = .false.
-    geo%sup_surf_loaded  = .false.
     geo%sup_chrg_loaded  = .false.
-    geo%sup_chrg_generic = .false.
-    geo%sup_hirshfeld_loaded = .false.
-
-    geo%trg_probe_ene_loaded    = .false.
-    geo%trg_probe_ene_generic   = .false.
-    geo%trg_probe_ene           = 0.0d0
-    geo%trg_probe_ene_mode      = 0
 
     geo%nrst        = 0
     geo%rst_energy  = 0.0
@@ -115,18 +90,7 @@ subroutine ffdev_geometry_init(geo)
     geo%trg_freq            => null()
     geo%trg_esp             => null()
 
-    geo%sup_xdm_c6      => null()
-    geo%sup_xdm_c8      => null()
-    geo%sup_xdm_c10     => null()
-    geo%sup_xdm_vol     => null()
-    geo%sup_xdm_vol0    => null()
-    geo%sup_xdm_pol0    => null()
-
-    geo%sup_surf_ses    => null()
-    geo%sup_surf_sas    => null()
-
     geo%sup_chrg        => null()
-    geo%sup_hirshfeld   => null()
 
     geo%rst             => null()
 
@@ -187,44 +151,8 @@ subroutine ffdev_geometry_destroy(geo)
         deallocate(geo%trg_esp)
     end if
 
-    if( associated(geo%sup_xdm_c6) ) then
-        deallocate(geo%sup_xdm_c6)
-    end if
-
-    if( associated(geo%sup_xdm_c8) ) then
-        deallocate(geo%sup_xdm_c8)
-    end if
-
-    if( associated(geo%sup_xdm_c10) ) then
-        deallocate(geo%sup_xdm_c10)
-    end if
-
-    if( associated(geo%sup_xdm_vol) ) then
-        deallocate(geo%sup_xdm_vol)
-    end if
-
-    if( associated(geo%sup_xdm_vol0) ) then
-        deallocate(geo%sup_xdm_vol0)
-    end if
-
-    if( associated(geo%sup_xdm_pol0) ) then
-        deallocate(geo%sup_xdm_pol0)
-    end if
-
-    if( associated(geo%sup_surf_ses) ) then
-        deallocate(geo%sup_surf_ses)
-    end if
-
-    if( associated(geo%sup_surf_sas) ) then
-        deallocate(geo%sup_surf_sas)
-    end if
-
     if( associated(geo%sup_chrg) ) then
         deallocate(geo%sup_chrg)
-    end if
-
-    if( associated(geo%sup_hirshfeld) ) then
-        deallocate(geo%sup_hirshfeld)
     end if
 
     if( associated(geo%rst) ) then
@@ -568,63 +496,8 @@ subroutine ffdev_geometry_load_1point(geo,stream)
                     call ffdev_utils_exit(DEV_ERR,1,'Unable to read point energy!')
                 end if
                 if( (trim(subkey) .eq. '') .or. (trim(subkey) .eq. trim(LoadEnergy)) ) then
-                    geo%trg_ene_generic = trim(subkey) .eq. ''
                     geo%trg_energy = rnum
                     geo%trg_ene_loaded = .true.
-                end if
-            case('PROBE-ENERGY')
-                read(DEV_GEO,*,iostat = read_stat) key, rnum
-                if( read_stat .ne. 0 ) then
-                    call ffdev_utils_exit(DEV_ERR,1,'Unable to read point probe-energy!')
-                end if
-                if( (trim(subkey) .eq. '') .or. (trim(subkey) .eq. trim(LoadProbe)) ) then
-                    geo%trg_probe_ene_generic = trim(subkey) .eq. ''
-                    select case(trim(key))
-                        case('Ehf')
-                            geo%trg_probe_ene_mode = GEO_PROBE_ENE_HF
-                        case('Etot')
-                            geo%trg_probe_ene_mode = GEO_PROBE_ENE_TOT
-                        case default
-                            write(buffer,'(A,I3)') 'Unsupported probe mode (' &
-                                                   // trim(key) // ') at line = ',i
-                            call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
-                    end select
-                    geo%trg_probe_ene = rnum
-                    geo%trg_probe_ene_loaded = .true.
-                end if
-            case('SAPT')
-                if( (trim(subkey) .eq. '') .or. (trim(subkey) .eq. trim(LoadSAPT)) ) then
-                    geo%trg_sapt_generic = trim(subkey) .eq. ''
-                    do i=1,4
-                        read(DEV_GEO,*,iostat = read_stat) key, rnum
-                        if( read_stat .ne. 0 ) then
-                            write(buffer,'(A,I3)') 'Unable to read SAPT entry! SAPT line = ',i
-                            call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
-                        end if
-                        select case(trim(key))
-                            case('Eele')
-                                geo%trg_sapt_ele = rnum
-                            case('Eexc')
-                                geo%trg_sapt_exc = rnum
-                            case('Eind')
-                                geo%trg_sapt_ind = rnum
-                            case('Edis')
-                                geo%trg_sapt_dis = rnum
-                            case default
-                                write(buffer,'(A,I3)') 'Unable to read SAPT entry! Unrecognized item (' &
-                                                       // trim(key) // ') at line = ',i
-                                call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
-                        end select
-                    end do
-                    geo%trg_sapt_loaded = .true.
-                else
-                    do i=1,4
-                        read(DEV_GEO,*,iostat = read_stat) key, rnum
-                        if( read_stat .ne. 0 ) then
-                            write(buffer,'(A,I3)') 'Unable to read SAPT0 entry! SAPT0 line = ',i
-                            call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
-                        end if
-                    end do
                 end if
             case('GRADIENT')
                 allocate( geo%trg_grd(3,geo%natoms), stat = alloc_stat )
@@ -678,92 +551,8 @@ subroutine ffdev_geometry_load_1point(geo,stream)
                     end if
                 end do
                 geo%trg_esp_loaded = .true.
-            case('XDM')
-                ! xdm_mode is reserved for future use
-                read(subkey,*,iostat = read_stat) xdm_mode
-                if( read_stat .ne. 0 ) then
-                    write(buffer,'(A,I3)') 'Unable to read XDM mode entry! XDM line = ',i
-                    call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
-                end if
-                if( xdm_mode .ne. 1 ) then
-                    write(buffer,'(A,I3)') 'Unsupported XMD mode:',xdm_mode
-                    call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
-                end if
-                allocate( geo%sup_xdm_c6(geo%natoms,geo%natoms),  &
-                          geo%sup_xdm_c8(geo%natoms,geo%natoms),  &
-                          geo%sup_xdm_c10(geo%natoms,geo%natoms), &
-                          geo%sup_xdm_vol(geo%natoms), &
-                          geo%sup_xdm_vol0(geo%natoms), &
-                          geo%sup_xdm_pol0(geo%natoms), stat = alloc_stat )
-                if( alloc_stat .ne. 0 ) then
-                    call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate arays for XDM!')
-                end if
-                geo%sup_xdm_c6(:,:) = 0.0d0
-                geo%sup_xdm_c8(:,:) = 0.0d0
-                geo%sup_xdm_c10(:,:) = 0.0d0
-                geo%sup_xdm_vol(:) = 0.0d0
-                geo%sup_xdm_vol0(:) = 0.0d0
-                geo%sup_xdm_pol0(:) = 0.0d0
-                ! first volumes and polarizabilities
-                do i=1,geo%natoms
-                    read(DEV_GEO,*,iostat = read_stat) ri, geo%sup_xdm_vol(i), &
-                                                       geo%sup_xdm_vol0(i), geo%sup_xdm_pol0(i)
-                    if( read_stat .ne. 0 ) then
-                        write(buffer,'(A,I3)') 'Unable to read XDM pol entry! XDM line = ',i
-                        call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
-                    end if
-                    if( ri .ne. i ) then
-                        write(buffer,'(A,I3)') 'Miss-aligned XDM pol entry! XDM line = ',i
-                        call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
-                    end if
-                end do
-                ! then dispersion coefficients
-                do i=1,geo%natoms
-                    do j=i,geo%natoms
-                        read(DEV_GEO,*,iostat = read_stat) ri, rj, geo%sup_xdm_c6(i,j), &
-                                                           geo%sup_xdm_c8(i,j), geo%sup_xdm_c10(i,j)
-                        if( read_stat .ne. 0 ) then
-                            write(buffer,'(A,I3,1X,I3)') 'Unable to read XDM Cx entry! XDM line = ',i,j
-                            call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
-                        end if
-                        if( (ri .ne. i) .or. (rj .ne. j) ) then
-                            write(buffer,'(A,I3,1X,I3)') 'Miss-aligned XDM Cx entry! XDM line = ',i,j
-                            call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
-                        end if
-                        if( i .ne. j ) then
-                            geo%sup_xdm_c6(j,i) = geo%sup_xdm_c6(i,j)
-                            geo%sup_xdm_c8(j,i) = geo%sup_xdm_c8(i,j)
-                            geo%sup_xdm_c10(j,i) = geo%sup_xdm_c10(i,j)
-                        end if
-                    end do
-                end do
-                geo%sup_xdm_loaded = .true.
-           case('SURF')
-                allocate( geo%sup_surf_ses(geo%natoms), &
-                          geo%sup_surf_sas(geo%natoms), &
-                          geo%sup_surf_atr(geo%natoms), stat = alloc_stat )
-                if( alloc_stat .ne. 0 ) then
-                    call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate arays for SURF!')
-                end if
-                geo%sup_surf_ses(:) = 0.0d0
-                geo%sup_surf_sas(:) = 0.0d0
-                geo%sup_surf_atr(:) = 0.0d0
-                do i=1,geo%natoms
-                    read(DEV_GEO,*,iostat = read_stat) ri, geo%sup_surf_atr(i), geo%sup_surf_ses(i), geo%sup_surf_sas(i)
-                    ! OLD - read(DEV_GEO,*,iostat = read_stat) ri, geo%sup_surf_ses(i), geo%sup_surf_sas(i)
-                    if( read_stat .ne. 0 ) then
-                        write(buffer,'(A,I3)') 'Unable to read SURF pol entry! SURF line = ',i
-                        call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
-                    end if
-                    if( ri .ne. i ) then
-                        write(buffer,'(A,I3)') 'Miss-aligned SURF pol entry! SURF line = ',i
-                        call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
-                    end if
-                end do
-                geo%sup_surf_loaded = .true.
           case('CHARGES')
                 if( (trim(subkey) .eq. '') .or. (trim(subkey) .eq. trim(LoadCharges)) ) then
-                    geo%sup_chrg_generic = trim(subkey) .eq. ''
                     allocate( geo%sup_chrg(geo%natoms), stat = alloc_stat )
                     if( alloc_stat .ne. 0 ) then
                         call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate arays for CHARGES!')
@@ -791,24 +580,6 @@ subroutine ffdev_geometry_load_1point(geo,stream)
                         end if
                     end do
                 end if
-            case('HIRSHFELD')
-                allocate( geo%sup_hirshfeld(geo%natoms), stat = alloc_stat )
-                if( alloc_stat .ne. 0 ) then
-                    call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate arays for HIRSHFELD!')
-                end if
-                geo%sup_hirshfeld(:) = 0.0d0
-                do i=1,geo%natoms
-                    read(DEV_GEO,*,iostat = read_stat) ri, geo%sup_hirshfeld(i)
-                    if( read_stat .ne. 0 ) then
-                        write(buffer,'(A,I3)') 'Unable to read HIRSHFELD entry! HIRSHFELD line = ',i
-                        call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
-                    end if
-                    if( ri .ne. i ) then
-                        write(buffer,'(A,I3)') 'Miss-aligned HIRSHFELD entry! HIRSHFELD line = ',i
-                        call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
-                    end if
-                end do
-                geo%sup_hirshfeld_loaded = .true.
             case('RST')
                 read(DEV_GEO,*,iostat = read_stat) geo%nrst
                 if( read_stat .ne. 0 ) then
@@ -1295,21 +1066,17 @@ subroutine ffdev_geometry_info_point_header(mode)
         case(GEO_INFO_RELENERGY)
             write(DEV_OUT,20)
             write(DEV_OUT,90)
-       case(GEO_INFO_PRBENERGY)
-            write(DEV_OUT,30)
-            write(DEV_OUT,90)
        case default
             write(DEV_OUT,110)
             write(DEV_OUT,190)
     end select
 
- 10 format('# ID   File                                     Weight     Abs Energy E S V G H P X A C I')
- 20 format('# ID   File                                     Weight     Rel Energy E S V G H P X A C I')
- 30 format('# ID   File                                     Weight   Probe Energy E S V G H P X A C I')
- 90 format('# ---- ---------------------------------------- ------ -------------- - - - - - - - - - -')
+ 10 format('# ID   File                                     Weight     Abs Energy E G H X C')
+ 20 format('# ID   File                                     Weight     Rel Energy E G H X C')
+ 90 format('# ---- ---------------------------------------- ------ -------------- - - - - -')
 
-110 format('# ID   File                                     Weight                E S V G H P X A C I')
-190 format('# ---- ---------------------------------------- ------ -------------- - - - - - - - - - -')
+110 format('# ID   File                                     Weight                E G H X C')
+190 format('# ---- ---------------------------------------- ------ -------------- - - - - -')
 
 end subroutine ffdev_geometry_info_point_header
 
@@ -1328,42 +1095,6 @@ subroutine ffdev_geometry_info_point(geo,mode)
     integer             :: n
     ! --------------------------------------------------------------------------
 
-    enef = 'F'
-    if( geo%trg_ene_loaded ) then
-        if( geo%trg_ene_generic ) then
-            enef = 'T'
-        else
-            enef = 'S'
-        end if
-    end if
-
-    saptf = 'F'
-    if( geo%trg_sapt_loaded ) then
-        if( geo%trg_sapt_generic ) then
-            saptf = 'T'
-        else
-            saptf = 'S'
-        end if
-    end if
-
-    prbf = 'F'
-    if( geo%trg_probe_ene_loaded ) then
-        if( geo%trg_probe_ene_generic ) then
-            prbf = 'T'
-        else
-            prbf = 'S'
-        end if
-    end if
-
-    chrgf = 'F'
-    if( geo%sup_chrg_loaded ) then
-        if( geo%sup_chrg_generic ) then
-            chrgf = 'T'
-        else
-            chrgf = 'S'
-        end if
-    end if
-
     ! get 40 rightmost characters ....
     n = len_trim(geo%name)
     if( n .gt. 40 ) then
@@ -1374,25 +1105,17 @@ subroutine ffdev_geometry_info_point(geo,mode)
 
     select case(mode)
         case(GEO_INFO_ABSENERGY)
-            write(DEV_OUT,10) geo%id,adjustl(lname), geo%weight, geo%trg_energy, enef, &
-                              saptf, prbf, &
-                              geo%trg_grd_loaded, geo%trg_hess_loaded, geo%trg_esp_loaded, &
-                              geo%sup_xdm_loaded, geo%sup_surf_loaded, chrgf, geo%sup_hirshfeld_loaded
+            write(DEV_OUT,10) geo%id,adjustl(lname), geo%weight, geo%trg_energy, &
+                              geo%trg_ene_loaded, geo%trg_grd_loaded, geo%trg_hess_loaded, &
+                              geo%trg_esp_loaded, geo%sup_chrg_loaded
         case(GEO_INFO_RELENERGY)
-            write(DEV_OUT,20) geo%id,adjustl(lname), geo%weight, geo%trg_energy, enef, &
-                              saptf, prbf, &
-                              geo%trg_grd_loaded, geo%trg_hess_loaded, geo%trg_esp_loaded, &
-                              geo%sup_xdm_loaded, geo%sup_surf_loaded, chrgf, geo%sup_hirshfeld_loaded
-        case(GEO_INFO_PRBENERGY)
-            write(DEV_OUT,20) geo%id,adjustl(lname), geo%weight, geo%trg_probe_ene, enef, &
-                              saptf, prbf, &
-                              geo%trg_grd_loaded, geo%trg_hess_loaded, geo%trg_esp_loaded, &
-                              geo%sup_xdm_loaded, geo%sup_surf_loaded, chrgf, geo%sup_hirshfeld_loaded
+            write(DEV_OUT,20) geo%id,adjustl(lname), geo%weight, geo%trg_energy, &
+                              geo%trg_ene_loaded, geo%trg_grd_loaded, geo%trg_hess_loaded, &
+                              geo%trg_esp_loaded, geo%sup_chrg_loaded
         case default
-            write(DEV_OUT,30) geo%id,adjustl(lname), geo%weight, enef, &
-                              saptf, prbf, &
-                              geo%trg_grd_loaded, geo%trg_hess_loaded, geo%trg_esp_loaded, &
-                              geo%sup_xdm_loaded, geo%sup_surf_loaded, chrgf, geo%sup_hirshfeld_loaded
+            write(DEV_OUT,30) geo%id,adjustl(lname), geo%weight, &
+                              geo%trg_ene_loaded, geo%trg_grd_loaded, geo%trg_hess_loaded, &
+                              geo%trg_esp_loaded, geo%sup_chrg_loaded
     end select
 
 ! '# ---- -------------------- ------ - - - -'
@@ -1428,15 +1151,12 @@ subroutine ffdev_geometry_info_ene(geo)
     write(DEV_OUT,340) geo%dis14_ene
     write(DEV_OUT,10)
     write(DEV_OUT,172) geo%ele_ene + geo%ele14_ene
-    write(DEV_OUT,220) geo%pen_ene
-    write(DEV_OUT,250) geo%ind_ene
     write(DEV_OUT,174) geo%rep_ene + geo%rep14_ene
     write(DEV_OUT,176) geo%dis_ene + geo%dis14_ene
     write(DEV_OUT,10)
     write(DEV_OUT,177) geo%bond_ene + geo%angle_ene + geo%dih_ene + geo%impropr_ene
     write(DEV_OUT,178) geo%ele_ene + geo%ele14_ene + &
-                       geo%rep_ene + geo%rep14_ene + geo%dis_ene + geo%dis14_ene + &
-                       geo%pen_ene + geo%ind_ene
+                       geo%rep_ene + geo%rep14_ene + geo%dis_ene + geo%dis14_ene
     write(DEV_OUT,20)
     write(DEV_OUT,180) geo%total_ene
 
@@ -1456,8 +1176,6 @@ subroutine ffdev_geometry_info_ene(geo)
 340 format('Edis14     = ',F20.7)
 
 172 format('Etot-ele   = ',F20.7)
-220 format('Etot-pen   = ',F20.7)
-250 format('Etot-ind   = ',F20.7)
 174 format('Etot-rep   = ',F20.7)
 176 format('Etot-dis   = ',F20.7)
 

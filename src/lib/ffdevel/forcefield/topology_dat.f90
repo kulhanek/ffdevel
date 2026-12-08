@@ -117,11 +117,8 @@ type NB_PAIR
     integer     ::  dt          ! dihedral type for scaling factors
     ! acceleration data -  do not use for regular use
     ! these data are updated when nb_params_update .eqv. .true.      !
-        real(DEVDP) ::  pa1,pa2
-        real(DEVDP) ::  pb1,pb2
-        real(DEVDP) ::  c6,c8,c10
-        real(DEVDP) ::  rc6,rc8,rc10
-        real(DEVDP) ::  Z1,Z2
+        real(DEVDP) ::  pa1
+        real(DEVDP) ::  c6
         real(DEVDP) ::  q1,q2
 end type NB_PAIR
 
@@ -130,8 +127,6 @@ end type NB_PAIR
 type NB_PAIR_ENERGY
         real(DEVDP) :: tot_ene
         real(DEVDP) :: ele_ene
-        real(DEVDP) :: pen_ene
-        real(DEVDP) :: ind_ene
         real(DEVDP) :: rep_ene
         real(DEVDP) :: dis_ene
 end type NB_PAIR_ENERGY
@@ -142,7 +137,6 @@ type ATOM_TYPE
     character(MAX_TNAME)    :: name
     real(DEVDP)             :: mass
     integer                 :: z
-    logical                 :: probe            ! probe
     integer                 :: glbtypeid        ! global type id
     logical                 :: ffoptactive      ! this type is subject of ffopt
     ! NB parameters
@@ -155,7 +149,7 @@ end type ATOM_TYPE
 
 type NB_TYPE
     integer             :: ti,tj                ! atom types
-    real(DEVDP)         :: eps, r0, alpha       ! LJ parameters
+    real(DEVDP)         :: eps, r0              ! LJ parameters
     logical             :: ffoptactive          ! this type is subject of ffopt
     integer             :: nbii, nbjj           ! links to like nb_types
 end type NB_TYPE
@@ -197,16 +191,11 @@ type TOPOLOGY
     type(ATOM_TYPE),pointer     :: atom_types(:)
     integer                     :: nnb_types
     type(NB_TYPE),pointer       :: nb_types(:)
-    integer                     :: probe_size           ! number of atoms in probe
     integer                     :: nfragments
     integer                     :: nsymm_classes
     integer                     :: total_charge
     ! this update  nb parameters
     logical                     :: nb_params_update
-
-! SAPT
-    integer                     :: sapt_size
-    type(NB_PAIR),pointer       :: sapt_list(:)
 
 end type TOPOLOGY
 
@@ -227,14 +216,6 @@ real(DEVDP) :: glb_iscee                    = 1.0d0     ! global scaling for 1-4
 ! ==== vdW modes
 ! ==============================================================================
 
-! penetration energy
-integer,parameter   :: PEN_MODE_SCI         = 2         ! Smear charge interaction
-
-! ####################################################################
-
-! induction energy
-integer,parameter   :: IND_MODE_K2EXC       = 802       ! proportional to exchange energy
-
 ! ####################################################################
 
 ! combining rules - applicable for NB_MODE_LJ
@@ -243,82 +224,21 @@ integer,parameter   :: LJ_COMB_RULE_WH      = 12        ! WH (Waldman-Hagler)
 integer,parameter   :: LJ_COMB_RULE_KG      = 13        ! KG (Kong)
 integer,parameter   :: LJ_COMB_RULE_FH      = 14        ! FB (Fender-Halsey)
 
-integer,parameter   :: LJ_ALPHA_CONST       = 471       ! Exp6 probe mode - constant alpha
-integer,parameter   :: LJ_ALPHA_FREEOPT     = 472       ! Exp6 probe mode - free to optimize per type
-
-! ####################################################################
-
-! exp_mode
-integer,parameter   :: EXP_MODE_DO          = 67        ! Density overlap
-integer,parameter   :: EXP_MODE_WO          = 68        ! Wavefunction overlap
-
-! PA source
-integer,parameter   :: EXP_PA_FREEOPT       = 301       ! pa = free to optimize as vdw_pa
-integer,parameter   :: EXP_PA_CHARGES       = 302       ! from charges with k_exc prefactor
-
-! PB source
-integer,parameter   :: EXP_PB_FREEOPT       = 301       ! pb = free to optimize as vdw_pb
-integer,parameter   :: EXP_PB_ADBII         = 302       ! pb = damp_pb * bii (atomic database)
-
-! ####################################################################
-
-! Becke-Johnson damping
-integer,parameter   :: DAMP_BJ_CONST        = 201       ! rc = damp_fa
-integer,parameter   :: DAMP_BJ_FREEOPT      = 202       ! rc = free to optimize as vdw_rc
-integer,parameter   :: DAMP_BJ_ADRCII       = 205       ! rc = rcii(typeA,typeB,[damp_fa,damp_fb]) (atomic database)
-
 ! ==============================================================================
 ! nb_mode
 integer,parameter   :: NB_VDW_LJ            = 13        ! Lenard-Jones
-integer,parameter   :: NB_VDW_EXP_DISPBJ    = 21        ! Exp-Becke-Johnson
-integer,parameter   :: NB_VDW_EXP_DISPTT    = 30        ! Exp-Tang–Toennies
 
 ! employed method for NB interactions
 integer     :: nb_mode                      = NB_VDW_LJ
-! PEN
-logical     :: pen_enabled                  = .false.           ! penetration energy
-integer     :: pen_mode                     = PEN_MODE_SCI
-
-! IND
-logical     :: ind_enabled                  = .false.           ! induction energy
-integer     :: ind_mode                     = IND_MODE_K2EXC
 
 ! LJ
 integer     :: lj_comb_rules                = LJ_COMB_RULE_LB
-logical     :: lj_exp6_probe                = .false.
-integer     :: lj_alpha_mode                = LJ_ALPHA_CONST
-
-! EXP
-integer     :: exp_mode                     = EXP_MODE_WO
-integer     :: exp_pa_mode                  = EXP_PA_FREEOPT
-integer     :: exp_pb_mode                  = EXP_PB_FREEOPT
-
-! DISP
-integer     :: dampbj_mode                  = DAMP_BJ_FREEOPT
 
 ! RUNTIME setup
 logical     :: ApplyCombiningRules          = .false.       ! apply combination rules in every error evaluation
 ! ------------------------------------------------------------------------------
 
 real(DEVDP) :: glb_iscnb                    = 1.0d0         ! global scaling for 1-4 NB interactions
-
-! exp6 probe mode
-real(DEVDP) :: exp6_alpha = 15.5d0
-
-! tuneable parameters
-real(DEVDP) :: disp_s6  =  1.0d0
-real(DEVDP) :: disp_s8  =  1.0d0
-real(DEVDP) :: disp_s10 =  1.0d0
-
-! damping
-real(DEVDP) :: damp_fa  =  1.0d0    ! BJ
-real(DEVDP) :: damp_fb  =  0.0d0    ! BJ
-real(DEVDP) :: damp_pb  =  1.0d0    ! exchange
-real(DEVDP) :: damp_tb  =  1.0d0    ! TT
-real(DEVDP) :: damp_pe  =  1.0d0    ! PEN
-
-real(DEVDP) :: k_exc    =  1.0d0
-real(DEVDP) :: k_ind    =  1.0d0
 
 ! ------------------------------------------------------------------------------
 

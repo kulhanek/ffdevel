@@ -100,7 +100,6 @@ subroutine ffdev_targetset_calc_all
         !$omp single
         ! optimize geometry
         do i=1,nsets
-            if( sets(i)%top%probe_size .gt. 0 ) cycle   ! do not optimize probed structures
             if( sets(i)%top%natoms .le. 1 ) cycle       ! do not optimize systems with one atom
             do j=1,sets(i)%ngeos
                 if( (sets(i)%optgeo .or. GlbOptGeometryEnabled) .and. (.not. GlbOptGeometryDisabled) &
@@ -127,7 +126,6 @@ subroutine ffdev_targetset_calc_all
     else
         ! optimize geometry
         do i=1,nsets
-            if( sets(i)%top%probe_size .gt. 0 ) cycle   ! do not optimize probed structures
             if( sets(i)%top%natoms .le. 1 ) cycle       ! do not optimize systems with one atom
             do j=1,sets(i)%ngeos
                 if( (sets(i)%optgeo .or. GlbOptGeometryEnabled) .and. (.not. GlbOptGeometryDisabled) &
@@ -175,22 +173,11 @@ subroutine ffdev_targetset_calc_all
                     !$omp task
                     call ffdev_gradient_all(sets(i)%top,sets(i)%geo(j))
                     !$omp end task
-                else if( (sets(i)%geo(j)%trg_ene_loaded .or. sets(i)%geo(j)%trg_probe_ene_loaded) .and. errors_calc_ene ) then
+                else if( sets(i)%geo(j)%trg_ene_loaded .and. errors_calc_ene ) then
                     !$omp task
                     call ffdev_energy_all(sets(i)%top,sets(i)%geo(j))
                     !$omp end task
                 end if
-            end do
-        end do
-
-        ! calculate SAPT
-        do i=1,nsets
-            if( .not. ( (sets(i)%nrefs .ge. 1) .or. (sets(i)%top%probe_size .gt. 0) ) ) cycle
-            do j=1,sets(i)%ngeos
-                if( .not. ( sets(i)%geo(j)%trg_sapt_loaded .and. errors_calc_sapt ) ) cycle
-                !$omp task
-                call ffdev_energy_sapt(sets(i)%top,sets(i)%geo(j))
-                !$omp end task
             end do
         end do
         !$omp end single
@@ -211,23 +198,13 @@ subroutine ffdev_targetset_calc_all
                 end if
             end do
         end do
-
-        ! calculate SAPT
-        do i=1,nsets
-            if( .not. ( (sets(i)%nrefs .ge. 1) .or. (sets(i)%top%probe_size .gt. 0) ) ) cycle
-            do j=1,sets(i)%ngeos
-                if( .not. ( (sets(i)%geo(j)%trg_sapt_loaded .or. sets(i)%geo(j)%trg_probe_ene_loaded) &
-                            .and. errors_calc_sapt ) ) cycle
-                call ffdev_energy_sapt(sets(i)%top,sets(i)%geo(j))
-            end do
-        end do
     end if
 
     call ffdev_timers_stop_timer(FFDEV_PROPS_TIMER)
 
    ! update energies
     do i=1,nsets
-        if( (sets(i)%nrefs .gt. 0) .and. (sets(i)%top%probe_size .le. 0) ) then
+        if( sets(i)%nrefs .gt. 0 ) then
             do j=1,sets(i)%ngeos
                 do k=1,sets(i)%nrefs
                     sets(i)%geo(j)%bond_ene     = sets(i)%geo(j)%bond_ene    - sets( sets(i)%refs(k) )%geo(1)%bond_ene
@@ -240,8 +217,6 @@ subroutine ffdev_targetset_calc_all
                     sets(i)%geo(j)%dis14_ene    = sets(i)%geo(j)%dis14_ene - sets( sets(i)%refs(k) )%geo(1)%dis14_ene
 
                     sets(i)%geo(j)%ele_ene      = sets(i)%geo(j)%ele_ene - sets( sets(i)%refs(k) )%geo(1)%ele_ene
-                    sets(i)%geo(j)%pen_ene      = sets(i)%geo(j)%pen_ene - sets( sets(i)%refs(k) )%geo(1)%pen_ene
-                    sets(i)%geo(j)%ind_ene      = sets(i)%geo(j)%ind_ene - sets( sets(i)%refs(k) )%geo(1)%ind_ene
                     sets(i)%geo(j)%rep_ene      = sets(i)%geo(j)%rep_ene - sets( sets(i)%refs(k) )%geo(1)%rep_ene
                     sets(i)%geo(j)%dis_ene      = sets(i)%geo(j)%dis_ene - sets( sets(i)%refs(k) )%geo(1)%dis_ene
 
@@ -283,14 +258,6 @@ subroutine ffdev_targetset_reinit_nbparams()
                     params(i)%value = sets(j)%top%nb_types(params(i)%ids(j))%eps
                 case(REALM_VDW_R0)
                     params(i)%value = sets(j)%top%nb_types(params(i)%ids(j))%r0
-                case(REALM_VDW_ALPHA)
-                    params(i)%value = sets(j)%top%nb_types(params(i)%ids(j))%alpha
-                case(REALM_VDW_PA)
-                    params(i)%value = sets(j)%top%atom_types(params(i)%ids(j))%PA
-                case(REALM_VDW_PB)
-                    params(i)%value = sets(j)%top%atom_types(params(i)%ids(j))%PB
-                case(REALM_VDW_RC)
-                    params(i)%value = sets(j)%top%atom_types(params(i)%ids(j))%RC
                 case default
                     call ffdev_utils_exit(DEV_ERR,1,'Not implemented in ffdev_targetset_reinit_nbparams!')
             end select

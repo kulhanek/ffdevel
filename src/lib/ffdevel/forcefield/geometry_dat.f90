@@ -34,11 +34,6 @@ end type RESTRAINT
 
 ! ------------------------------------------------------------------------------
 
-integer,parameter   :: GEO_PROBE_ENE_HF     = 1  ! ele+pen+ind+exc
-integer,parameter   :: GEO_PROBE_ENE_TOT    = 2  ! ele+pen+ind+exc+disp
-
-! ------------------------------------------------------------------------------
-
 type GEOMETRY
     integer                 :: id
     integer                 :: natoms           ! number of atoms
@@ -57,18 +52,10 @@ type GEOMETRY
     real(DEVDP)             :: rep14_ene        ! 1-4 vdW - repulsion
     real(DEVDP)             :: dis14_ene        ! 1-4 vdW - dispersion
     real(DEVDP)             :: ele_ene          ! electrostatics
-    real(DEVDP)             :: pen_ene          ! penetration energy (electrostatics)
-    real(DEVDP)             :: ind_ene          ! induction
     real(DEVDP)             :: rep_ene          ! vdW - repulsion
     real(DEVDP)             :: dis_ene          ! vdW - dispersion
     real(DEVDP)             :: total_ene        ! total energy from MM
-! sapt energies
-    real(DEVDP)             :: sapt_ele         ! electrostatics
-    real(DEVDP)             :: sapt_pen         ! penetration energy
-    real(DEVDP)             :: sapt_ind         ! induction
-    real(DEVDP)             :: sapt_rep         ! NB repulsion
-    real(DEVDP)             :: sapt_dis         ! NB dispersion
-    real(DEVDP)             :: sapt_total
+
 ! derivatives, etc.
     real(DEVDP),pointer     :: grd(:,:)         ! gradient (3,natoms)
     real(DEVDP),pointer     :: hess(:,:,:,:)    ! hessian (3,natoms,3,natoms) or normal modes
@@ -78,7 +65,6 @@ type GEOMETRY
     logical                 :: trg_crd_optimized    ! indicates that the geometry was MM optimized
     logical                 :: trg_crd_optfailed    ! indicates that the geometry optimization failed
     logical                 :: trg_ene_loaded
-    logical                 :: trg_ene_generic
     logical                 :: trg_crd_loaded
     logical                 :: trg_grd_loaded
     logical                 :: trg_hess_loaded
@@ -95,39 +81,13 @@ type GEOMETRY
     real(DEVDP),pointer     :: trg_freq(:)          ! target frequencies (3*natoms)
     integer                 :: esp_npoints          ! number of ESP points
     real(DEVDP),pointer     :: trg_esp(:,:)         ! target ESP (4,npoints)
-! probe energy
-    logical                 :: trg_probe_ene_loaded
-    logical                 :: trg_probe_ene_generic
-    real(DEVDP)             :: trg_probe_ene
-    integer                 :: trg_probe_ene_mode
-! target SAPT
-    logical                 :: trg_sapt_loaded
-    logical                 :: trg_sapt_generic
-    real(DEVDP)             :: trg_sapt_ele
-    real(DEVDP)             :: trg_sapt_exc
-    real(DEVDP)             :: trg_sapt_ind
-    real(DEVDP)             :: trg_sapt_dis
 ! restraints
     integer                 :: nrst                 ! number of restraints
     type(RESTRAINT),pointer :: rst(:)               ! restraints
     real(DEVDP)             :: rst_energy           ! colvar energy penalty
 ! supplemental data
-    logical                 :: sup_xdm_loaded       ! all in a.u.
-    real(DEVDP),pointer     :: sup_xdm_c6(:,:)      ! XDM C6 dispersion coefficients
-    real(DEVDP),pointer     :: sup_xdm_c8(:,:)
-    real(DEVDP),pointer     :: sup_xdm_c10(:,:)
-    real(DEVDP),pointer     :: sup_xdm_vol(:)       ! atom volume
-    real(DEVDP),pointer     :: sup_xdm_vol0(:)      ! atom free volume
-    real(DEVDP),pointer     :: sup_xdm_pol0(:)      ! atom free polarizability
-    logical                 :: sup_surf_loaded
-    real(DEVDP),pointer     :: sup_surf_ses(:)      ! atomic radii for molecular surface
-    real(DEVDP),pointer     :: sup_surf_sas(:)      ! atomic surface contribution
-    real(DEVDP),pointer     :: sup_surf_atr(:)      ! atom radii
     logical                 :: sup_chrg_loaded
-    logical                 :: sup_chrg_generic
     real(DEVDP),pointer     :: sup_chrg(:)          ! partial atomic charges
-    logical                 :: sup_hirshfeld_loaded
-    real(DEVDP),pointer     :: sup_hirshfeld(:)     ! hirshfeld atomic charges
 end type GEOMETRY
 
 ! ------------------------------------------------------------------------------
@@ -139,12 +99,6 @@ real(DEVDP)     :: ANG_FC   = 1000.0     ! kcal/mol/rad^2
 ! which energy should be loaded
 character(len=MAX_PATH) :: LoadEnergy   = ''
 
-! which energy should be loaded for sapt
-character(len=MAX_PATH) :: LoadSAPT     = ''
-
-! which energy should be loaded for probes
-character(len=MAX_PATH) :: LoadProbe    = ''
-
 ! which charges should be loaded
 character(len=MAX_PATH) :: LoadCharges  = ''
 
@@ -152,8 +106,7 @@ character(len=MAX_PATH) :: LoadCharges  = ''
 
 integer,parameter   :: GEO_INFO_ABSENERGY = 1
 integer,parameter   :: GEO_INFO_RELENERGY = 2
-integer,parameter   :: GEO_INFO_PRBENERGY = 3
-integer,parameter   :: GEO_INFO_NOENERGY  = 4
+integer,parameter   :: GEO_INFO_NOENERGY  = 3
 
 ! ------------------------------------------------------------------------------
 

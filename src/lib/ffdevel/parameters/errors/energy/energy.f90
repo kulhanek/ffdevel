@@ -190,7 +190,7 @@ subroutine ffdev_err_energy_error(err_item,opterr)
 
     do i=1,nsets
         ! use only sets, which can provide reliable energy
-        if( .not. ( (sets(i)%nrefs .ge. 1) .or. (sets(i)%top%probe_size .gt. 0) ) ) cycle
+        if( .not. ( sets(i)%nrefs .ge. 1 ) ) cycle
         if( sets(i)%isref ) cycle
 
         do j=1,sets(i)%ngeos
@@ -291,7 +291,7 @@ subroutine ffdev_err_energy_summary(err_item)
 
     do i=1,nsets
         ! use only sets, which can provide reliable energy
-        if( .not. ( (sets(i)%nrefs .ge. 1) .or. (sets(i)%top%probe_size .gt. 0) ) ) cycle
+        if( .not. ( sets(i)%nrefs .ge. 1 ) ) cycle
 
         do j=1,sets(i)%ngeos
             printsum = .false.
@@ -328,15 +328,13 @@ subroutine ffdev_err_energy_summary(err_item)
 
             write(DEV_OUT,70) sets(i)%geo(j)%bond_ene, sets(i)%geo(j)%angle_ene, sets(i)%geo(j)%dih_ene, &
                               sets(i)%geo(j)%impropr_ene, sets(i)%geo(j)%dih_ene + sets(i)%geo(j)%impropr_ene, &
-                              sets(i)%geo(j)%ele_ene, sets(i)%geo(j)%pen_ene, sets(i)%geo(j)%ele14_ene, &
-                              sets(i)%geo(j)%ele_ene + sets(i)%geo(j)%pen_ene + sets(i)%geo(j)%ele14_ene, &
-                              sets(i)%geo(j)%ind_ene, &
+                              sets(i)%geo(j)%ele_ene, sets(i)%geo(j)%ele14_ene, &
+                              sets(i)%geo(j)%ele_ene + sets(i)%geo(j)%ele14_ene, &
                               sets(i)%geo(j)%rep_ene, sets(i)%geo(j)%rep14_ene, sets(i)%geo(j)%rep_ene + sets(i)%geo(j)%rep14_ene, &
                               sets(i)%geo(j)%dis_ene, sets(i)%geo(j)%dis14_ene, sets(i)%geo(j)%dis_ene + sets(i)%geo(j)%dis14_ene, &
                               sets(i)%geo(j)%bond_ene + sets(i)%geo(j)%angle_ene      &
                                + sets(i)%geo(j)%dih_ene + sets(i)%geo(j)%impropr_ene, &
-                              sets(i)%geo(j)%ele_ene + sets(i)%geo(j)%pen_ene + sets(i)%geo(j)%ele14_ene  &
-                               + sets(i)%geo(j)%ind_ene &
+                              sets(i)%geo(j)%ele_ene + sets(i)%geo(j)%ele14_ene  &
                                + sets(i)%geo(j)%rep_ene + sets(i)%geo(j)%rep14_ene  &
                                + sets(i)%geo(j)%dis_ene + sets(i)%geo(j)%dis14_ene
 
@@ -375,12 +373,12 @@ subroutine ffdev_err_energy_summary(err_item)
 40 format('# Root mean square error (RMSE)       =  ',F10.3,1X,F10.3,1X,F10.3)
 45 format('# Final RMSE (all weights)            =  ',F10.3,1X,F10.3,1X,F10.3)
 
-50 format('     Ebonds    Eangles      Etors      Eimps  Edih(t+i)        Eel       Epen      E14el    Etotele' &
-          '       Eind       Erep     E14rep    Etotrep      Edisp    E14disp   Etotdisp        Ebn        Enb')
-60 format(' ---------- ---------- ---------- ---------- ---------- ---------- ---------- ---------- ----------' &
-          ' ---------- ---------- ---------- ---------- ---------- ---------- ---------- ---------- ----------')
-70 format(1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3, &
-          1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3)
+50 format('     Ebonds    Eangles      Etors      Eimps  Edih(t+i)        Eel      E14el    Etotele' &
+          '       Erep     E14rep    Etotrep      Edisp    E14disp   Etotdisp        Ebn        Enb')
+60 format(' ---------- ---------- ---------- ---------- ---------- ---------- ---------- ----------' &
+          ' ---------- ---------- ---------- ---------- ---------- ---------- ---------- ----------')
+70 format(1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3, &
+          1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3)
 
 end subroutine ffdev_err_energy_summary
 

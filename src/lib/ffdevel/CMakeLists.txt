@@ -13,12 +13,10 @@ SET(FFDEVEL_SRC
         parallel_dat.f90
         parallel.f90
 
-        forcefield/disp_dat.f90
-        forcefield/disp.f90
-        forcefield/disp_control.f90
+        forcefield/topology_utils.f90
         forcefield/topology_dat.f90
         forcefield/topology.f90
-        forcefield/topology_utils.f90
+
         forcefield/geometry_dat.f90
         forcefield/geometry.f90
         forcefield/geometry_utils.f90
@@ -29,16 +27,9 @@ SET(FFDEVEL_SRC
         forcefield/hessian_utils.f90
         forcefield/jacobian.f90
 
-        forcefield/nbmodes/INTEGRAL.f90
         forcefield/nbmodes/LJ.f90
-        forcefield/nbmodes/EXP-DISPBJ.f90
-        forcefield/nbmodes/EXP-DISPTT.f90
         forcefield/nbmodes/topology_lj.f90
-        forcefield/nbmodes/topology_bj.f90
-        forcefield/nbmodes/topology_tt.f90
-        forcefield/nbmodes/topology_exp.f90
-        forcefield/nbmodes/topology_pen.f90
-        forcefield/nbmodes/topology_ind.f90
+
 
         parameters/errors/errors.f90
         parameters/errors/errors_dat.f90
@@ -62,59 +53,19 @@ SET(FFDEVEL_SRC
         parameters/errors/params/bond_r0.f90
         parameters/errors/params/angle_a0.f90
 
-#        parameters/errors/sapt_dat.f90
-#        parameters/errors/sapt.f90
-#        parameters/errors/sapt_control.f90
 #        parameters/errors/pacpnl_dat.f90
 #        parameters/errors/pacpnl.f90
 #        parameters/errors/pacpnl_control.f90
 #        parameters/errors/zerograd_dat.f90
 #        parameters/errors/zerograd.f90
 #        parameters/errors/zerograd_control.f90
-#        parameters/errors/probe_dat.f90
-#        parameters/errors/probe.f90
-#        parameters/errors/probe_control.f90
-#        parameters/errors/pbpnl_dat.f90
-#        parameters/errors/pbpnl.f90
-#        parameters/errors/pbpnl_control.f90
-#        parameters/errors/qnb_dat.f90
-#        parameters/errors/qnb.f90
-#        parameters/errors/qnb_control.f90
-#        parameters/errors/nbpnl_dat.f90
-#        parameters/errors/nbpnl.f90
-#        parameters/errors/nbpnl_control.f90
-#        parameters/errors/nbr0_dat.f90
-#        parameters/errors/nbr0.f90
-#        parameters/errors/nbr0_control.f90
-#        parameters/errors/nbc6_dat.f90
-#        parameters/errors/nbc6.f90
-#        parameters/errors/nbc6_control.f90
-#        parameters/errors/aimr0_dat.f90
-#        parameters/errors/aimr0.f90
-#        parameters/errors/aimr0_control.f90
-#        parameters/errors/aimxdm_dat.f90
-#        parameters/errors/aimxdm.f90
-#        parameters/errors/aimxdm_control.f90
 
-        parameters/buried_dat.f90
-        parameters/buried.f90
-        parameters/buried_control.f90
-        parameters/xdm_dat.f90
-        parameters/xdm.f90
         parameters/targetset_dat.f90
         parameters/targetset.f90
         parameters/targetset_control.f90
         parameters/parameters_dat.f90
         parameters/parameters.f90
         parameters/parameters_control.f90
-        parameters/nb2nb.f90
-        parameters/nb2nb_dat.f90
-        parameters/nb2nb_control.f90
-        parameters/atomicdata_dat.f90
-        parameters/atomicdata.f90
-        parameters/atomicdata_control.f90
-
-        parameters/data/atomicdata_db.f90
 
         optimizers/geoopt_dat.f90
         optimizers/geoopt_control.f90
@@ -126,14 +77,6 @@ SET(FFDEVEL_SRC
         optimizers/shark-ml1.cpp
         optimizers/shark-ml3.cpp
 
-        dftd3/sizes.f90
-        dftd3/api.f90
-        dftd3/common.f90
-        dftd3/core.f90
-        dftd3/pars.f90
-        dftd3/sizes.f90
-        dftd3/mmd3.f90
-        dftd3/mmd3_dat.f90
         )
 
 # create static library --------------------------------------------------------

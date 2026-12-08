@@ -46,9 +46,7 @@ subroutine ffdev_topology_init(top)
     top%nimpropers = 0
     top%nimproper_types = 0
     top%nb_size = 0
-    top%probe_size = 0
     top%nfragments = 0
-    top%sapt_size = 0
     top%nsymm_classes = 0
     top%total_charge = 0
     top%nb_params_update = .true.
@@ -170,7 +168,6 @@ subroutine ffdev_topology_load(top,name)
         if( (idx .ne. i) .or. (io_stat .ne. 0) ) then
             call ffdev_utils_exit(DEV_ERR,1,'Illegal record in [atom_types] section!')
         end if
-        top%atom_types(i)%probe  = .false.
         top%atom_types(i)%ffoptactive  = .false.
         top%atom_types(i)%PA    = 0.0d0
         top%atom_types(i)%PB    = 0.0d0
@@ -559,7 +556,6 @@ subroutine ffdev_topology_load(top,name)
             call ffdev_utils_exit(DEV_ERR,1,'Atom type out-of-legal range in [nb_types] section!')
         end if
         top%nb_types(i)%ffoptactive = .false.
-        top%nb_types(i)%alpha = exp6_alpha
     end do
 
     ! check if everything was read
@@ -647,7 +643,6 @@ subroutine ffdev_topology_save(top,name)
         write(DEV_TOP,30)   i, adjustl(top%atom_types(i)%name), &
                                top%atom_types(i)%mass, &
                                top%atom_types(i)%z
-        top%atom_types(i)%probe = .false.
     end do
  30 format(I7,1X,A4,1X,F10.4,1X,I2)
 
@@ -832,7 +827,6 @@ subroutine ffdev_topology_info(top)
     write(DEV_OUT,90)  trim(top%name)
     write(DEV_OUT,100) top%natoms
     write(DEV_OUT,110) top%natom_types
-    if( top%probe_size .eq. 0 ) then
     write(DEV_OUT,120) top%nbonds
     write(DEV_OUT,130) top%nbond_types
     write(DEV_OUT,140) top%nangles
@@ -842,12 +836,8 @@ subroutine ffdev_topology_info(top)
     write(DEV_OUT,180) top%ndihedral_seq_size
     write(DEV_OUT,190) top%nimpropers
     write(DEV_OUT,200) top%nimproper_types
-    end if
     write(DEV_OUT,210) top%nb_size
     write(DEV_OUT,230) top%nfragments
-    if( top%probe_size .ne. 0 ) then
-    write(DEV_OUT,220) top%probe_size
-    end if
 
  90 format('Topology name                      = ',A)
 100 format('Number of atoms                    = ',I6)
@@ -862,7 +852,6 @@ subroutine ffdev_topology_info(top)
 190 format('Number of impropers                = ',I6)
 200 format('Number of improper types           = ',I6)
 210 format('Number of NB size                  = ',I6)
-220 format('Number of atoms in probe           = ',I6)
 230 format('Number of fragments                = ',I6)
 
 end subroutine ffdev_topology_info
@@ -1234,146 +1223,6 @@ subroutine ffdev_topology_init_nbij(top)
 end subroutine ffdev_topology_init_nbij
 
 ! ==============================================================================
-! function ffdev_topology_switch_to_probe_mode
-! ==============================================================================
-
-subroutine ffdev_topology_switch_to_probe_mode(top,probe_size,unique_probe_types)
-
-    use ffdev_utils
-    use ffdev_parameters_dat
-    use ffdev_topology_utils
-
-    implicit none
-    type(TOPOLOGY)  :: top
-    integer         :: probe_size
-    logical         :: unique_probe_types
-    ! --------------------------------------------
-    integer         :: i,j,ip,it,k,alloc_stat
-    ! --------------------------------------------------------------------------
-
-    if( probe_size .eq. 0 ) return
-
-    top%probe_size = probe_size
-
-    ! label atom types with probe
-    do i=top%natoms - top%probe_size+1,top%natoms
-        it = top%atoms(i)%typeid
-        top%atom_types(it)%probe = .true.
-    end do
-
-    if( unique_probe_types ) then
-        ! test probe atom type overlaps
-        do i=1,top%natoms - top%probe_size
-            it = top%atoms(i)%typeid
-            if( top%atom_types(it)%probe ) then
-                call ffdev_utils_exit(DEV_ERR,1,'Atom type of probe cannot be used in probed part of the structure!')
-            end if
-        end do
-    end if
-
-    ! check covalent bonds between probe and probed structure
-    do i=1,top%natoms - top%probe_size
-        do j=top%natoms - top%probe_size+1,top%natoms
-            do k=1,top%nbonds
-                if( (top%bonds(k)%ai .eq. i) .and. (top%bonds(k)%aj .eq. j) .or. &
-                    (top%bonds(k)%ai .eq. j) .and. (top%bonds(k)%aj .eq. i) ) then
-                    call ffdev_utils_exit(DEV_ERR,1,'Covalent bond detected between the probe and probed structure!')
-                end if
-            end do
-        end do
-    end do
-
-! switch to probe mode
-    ! release previous NB list
-    if( associated(top%nb_list) ) deallocate(top%nb_list)
-
-    ! calculate size of new NB list
-    top%nb_size = (top%natoms - top%probe_size)*top%probe_size
-    allocate( top%nb_list(top%nb_size), stat = alloc_stat )
-
-    if( alloc_stat .ne. 0 ) then
-        call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate topology arrays in ffdev_topology_switch_to_probe_mode!')
-    end if
-
-    ip = 1
-    do i=1,top%natoms - top%probe_size
-        do j=top%natoms - top%probe_size+1,top%natoms
-            top%nb_list(ip)%ai    = i
-            top%nb_list(ip)%aj    = j
-            top%nb_list(ip)%dt    = 0
-            top%nb_list(ip)%nbt   = ffdev_topology_find_nbtype_by_aindex(top,i,j)
-            ip = ip + 1
-        end do
-    end do
-
-    ! regenerate nbtii and nbtjj indexes
-    call ffdev_topology_init_nbij(top)
-
-end subroutine ffdev_topology_switch_to_probe_mode
-
-! ==============================================================================
-! subroutine ffdev_topology_gen_sapt_list_for_refs
-! ==============================================================================
-
-subroutine ffdev_topology_gen_sapt_list_for_refs(top,nrefs,natomsrefs)
-
-    use ffdev_utils
-    use ffdev_topology_utils
-
-    implicit none
-    type(TOPOLOGY)  :: top
-    integer         :: nrefs
-    integer         :: natomsrefs(:)
-    ! --------------------------------------------
-    integer         :: m,i,j,ip,alloc_status,istart,iend
-    ! --------------------------------------------------------------------------
-
-    if( top%probe_size .gt. 0 ) return        !
-    if( top%sapt_size .gt. 0 ) return
-
-    ! calculate size of the list
-    istart = 1
-    ip = 0 ! start from zero for sapt_size
-    do m=1,nrefs
-        iend = natomsrefs(m)
-        do i=istart,istart+iend-1
-            do j=istart+iend,top%natoms
-                ip = ip + 1
-            end do
-        end do
-        istart = istart + iend
-    end do
-
-    top%sapt_size = ip
-    if( top%sapt_size .le. 0 ) return
-
-    ! allocate list
-    allocate(top%sapt_list(top%sapt_size), stat = alloc_status)
-    if( alloc_status .ne. 0 ) then
-        call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate memory for MMSAPT in ffdev_topology_gen_sapt_list_for_refs!')
-    end if
-
-    istart = 1
-    ip = 1 ! start from one for array index
-    do m=1,nrefs
-        iend = natomsrefs(m)
-        do i=istart,istart+iend-1
-            do j=istart+iend,top%natoms
-                top%sapt_list(ip)%ai    = i
-                top%sapt_list(ip)%aj    = j
-                top%sapt_list(ip)%dt    = 0
-                top%sapt_list(ip)%nbt   = ffdev_topology_find_nbtype_by_aindex(top,i,j)
-                top%sapt_list(ip)%nbtii = ffdev_topology_find_nbtype_by_aindex(top,i,i)
-                top%sapt_list(ip)%nbtjj = ffdev_topology_find_nbtype_by_aindex(top,j,j)
-                ip = ip + 1
-            end do
-        end do
-        istart = istart + iend
-    end do
-
-end subroutine ffdev_topology_gen_sapt_list_for_refs
-
-! ==============================================================================
 ! subroutine ffdev_topology_nb_mode_to_string
 ! ==============================================================================
 
@@ -1388,10 +1237,6 @@ character(80) function ffdev_topology_nb_mode_to_string(nb_mode)
     select case(nb_mode)
         case(NB_VDW_LJ)
             ffdev_topology_nb_mode_to_string = 'LJ - 12-6 Lennard-Jones potential'
-        case(NB_VDW_EXP_DISPBJ)
-            ffdev_topology_nb_mode_to_string = 'EXP-DISPBJ - Exp/Disp with BJ damping'
-        case(NB_VDW_EXP_DISPTT)
-            ffdev_topology_nb_mode_to_string = 'EXP-DISPTT - Exp/Disp with TT damping'
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Not implemented in ffdev_topology_nb_mode_to_string!')
     end select
@@ -1413,10 +1258,6 @@ integer function ffdev_topology_nb_mode_from_string(string)
     select case(trim(string))
         case('LJ')
             ffdev_topology_nb_mode_from_string = NB_VDW_LJ
-        case('EXP-DISPBJ')
-            ffdev_topology_nb_mode_from_string = NB_VDW_EXP_DISPBJ
-        case('EXP-DISPTT')
-            ffdev_topology_nb_mode_from_string = NB_VDW_EXP_DISPTT
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Not implemented "' // trim(string) //'" in ffdev_topology_nb_mode_from_string!')
     end select
@@ -1431,10 +1272,6 @@ subroutine ffdev_topology_update_nb_params(top)
 
     use ffdev_utils
     use ffdev_topology_lj
-    use ffdev_topology_bj
-    use ffdev_topology_tt
-    use ffdev_topology_exp
-    use ffdev_topology_pen
 
     implicit none
     type(TOPOLOGY)  :: top
@@ -1443,13 +1280,6 @@ subroutine ffdev_topology_update_nb_params(top)
     select case(nb_mode)
         case(NB_VDW_LJ)
             call ffdev_topology_LJ_update_nb_params(top)
-    ! ------------------------
-        case(NB_VDW_EXP_DISPBJ)
-            call ffdev_topology_EXP_update_nb_params(top)
-            call ffdev_topology_BJ_update_nb_params(top)
-    ! ------------------------
-        case(NB_VDW_EXP_DISPTT)
-            call ffdev_topology_EXP_update_nb_params(top)
     ! ------------------------
         case default
             call ffdev_utils_exit(DEV_ERR,1,'nb_mode not implemented in ffdev_topology_update_nb_params!')
@@ -1467,8 +1297,6 @@ subroutine ffdev_topology_update_nb_pairs(top)
 
     use ffdev_topology_dat
     use ffdev_utils
-    use ffdev_disp_dat
-    use ffdev_xdm_dat
 
     implicit none
     type(TOPOLOGY)  :: top
@@ -1481,16 +1309,6 @@ subroutine ffdev_topology_update_nb_pairs(top)
     select case(nb_mode)
         case(NB_VDW_LJ)
             ! nothing to do
-        case(NB_VDW_EXP_DISPBJ)
-            if( .not. disp_data_loaded ) then
-                call ffdev_utils_exit(DEV_ERR,1, &
-                     'DISP not loaded for NB_VDW_EXP_DISPBJ in ffdev_topology_update_nb_pairs!')
-            end if
-        case(NB_VDW_EXP_DISPTT)
-            if( .not. disp_data_loaded ) then
-                call ffdev_utils_exit(DEV_ERR,1, &
-                     'DISP not loaded for NB_VDW_EXP_DISPTT in ffdev_topology_update_nb_pairs!')
-            end if
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Unsupported nb_mode in ffdev_topology_update_nb_pairs!')
     end select
@@ -1498,11 +1316,6 @@ subroutine ffdev_topology_update_nb_pairs(top)
     ! regular NB list
     do ip=1,top%nb_size
         call ffdev_topology_update_nbpair_prms(top,top%nb_list(ip))
-    end do
-
-    ! SAPT
-    do ip=1,top%sapt_size
-        call ffdev_topology_update_nbpair_prms(top,top%sapt_list(ip))
     end do
 
     ! turn off the update
@@ -1518,11 +1331,6 @@ subroutine ffdev_topology_update_nbpair_prms(top,nbpair)
 
     use ffdev_topology_dat
     use ffdev_utils
-    use ffdev_xdm_dat
-    use ffdev_disp_dat
-    use ffdev_atomicdata
-    use ffdev_topology_exp
-    use ffdev_topology_pen
     use ffdev_parameters_dat
 
     implicit none
@@ -1530,24 +1338,12 @@ subroutine ffdev_topology_update_nbpair_prms(top,nbpair)
     type(NB_PAIR)   :: nbpair
     ! --------------------------------------------
     integer         :: i,j,nbt,agti,agtj,nbtii,nbtjj,ti,tj
-    real(DEVDP)     :: rc
     ! --------------------------------------------------------------------------
 
-    nbpair%c6    = 0.0d0
-    nbpair%c8    = 0.0d0
-    nbpair%c10   = 0.0d0
-    nbpair%rc6   = 0.0d0
-    nbpair%rc8   = 0.0d0
-    nbpair%rc10  = 0.0d0
-
-    nbpair%Z1    = 0.0d0
-    nbpair%Z2    = 0.0d0
     nbpair%q1    = 0.0d0
     nbpair%q2    = 0.0d0
     nbpair%pa1   = 0.0d0
-    nbpair%pa2   = 0.0d0
-    nbpair%pb1   = 0.0d0
-    nbpair%pb2   = 0.0d0
+    nbpair%c6    = 0.0d0
 
     i       = nbpair%ai     ! not need to be defined
     j       = nbpair%aj     ! not need to be defined
@@ -1569,54 +1365,11 @@ subroutine ffdev_topology_update_nbpair_prms(top,nbpair)
         nbpair%q2    = types(agtj)%aveq * ele_qscale * sqrt(332.05221729d0)
     end if
 
-    nbpair%Z1    = ffdev_atomicdata_get_effZ(agti) * ele_qscale * sqrt(332.05221729d0)
-    nbpair%Z2    = ffdev_atomicdata_get_effZ(agtj) * ele_qscale * sqrt(332.05221729d0)
-
     select case(nb_mode)
         case(NB_VDW_LJ)
-            if( (top%probe_size .gt. 0) .and. lj_exp6_probe ) then
-                ! probe mode - switch to exp6 potential
-                nbpair%pa1 = 6.0d0 * top%nb_types(nbt)%eps * exp( top%nb_types(nbt)%alpha ) &
-                           / (top%nb_types(nbt)%alpha - 6.0d0)
-                nbpair%pb1 = top%nb_types(nbt)%alpha / top%nb_types(nbt)%r0
-                nbpair%c6  = top%nb_types(nbt)%eps * top%nb_types(nbt)%alpha * top%nb_types(nbt)%r0**6 &
-                           / (top%nb_types(nbt)%alpha - 6.0d0)
-            else
-                ! LJ parameters - normal mode
-                nbpair%pa1 =         top%nb_types(nbt)%eps * top%nb_types(nbt)%r0**12
-                nbpair%c6  = 2.0d0 * top%nb_types(nbt)%eps * top%nb_types(nbt)%r0**6
-            end if
-    ! ------------------------
-        case(NB_VDW_EXP_DISPBJ)
-            ! exp
-            nbpair%pb1  = top%atom_types(ti)%pb
-            nbpair%pa1  = exp(top%atom_types(ti)%pa)
-            nbpair%pb2  = top%atom_types(tj)%pb
-            nbpair%pa2  = exp(top%atom_types(tj)%pa)
-
-            ! dispersion coefficients
-            nbpair%c6  = disp_s6  * disp_pairs(agti,agtj)%c6
-            nbpair%c8  = disp_s8  * disp_pairs(agti,agtj)%c8
-            nbpair%c10 = disp_s10 * disp_pairs(agti,agtj)%c10
-
-            rc = top%atom_types(ti)%rc + top%atom_types(tj)%rc
-            nbpair%rc6  = rc**6
-            nbpair%rc8  = rc**8
-            nbpair%rc10 = rc**10
-
-    ! ------------------------
-        case(NB_VDW_EXP_DISPTT)
-            ! exp
-            nbpair%pb1  = top%atom_types(ti)%pb
-            nbpair%pa1  = exp(top%atom_types(ti)%pa)
-            nbpair%pb2  = top%atom_types(tj)%pb
-            nbpair%pa2  = exp(top%atom_types(tj)%pa)
-
-            ! dispersion coefficients
-            nbpair%c6  = disp_s6  * disp_pairs(agti,agtj)%c6
-            nbpair%c8  = disp_s8  * disp_pairs(agti,agtj)%c8
-            nbpair%c10 = disp_s10 * disp_pairs(agti,agtj)%c10
-
+            ! LJ parameters - normal mode
+            nbpair%pa1 =         top%nb_types(nbt)%eps * top%nb_types(nbt)%r0**12
+            nbpair%c6  = 2.0d0 * top%nb_types(nbt)%eps * top%nb_types(nbt)%r0**6
     ! ------------------------
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Unsupported nb_mode in ffdev_topology_update_nbpair_prms!')

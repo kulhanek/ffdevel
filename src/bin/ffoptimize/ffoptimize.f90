@@ -32,13 +32,7 @@ program ffdev_optimize_program
     use ffdev_xdm
     use ffdev_mmd3
     use ffdev_timers
-    use ffdev_buried
-    use ffdev_buried_control
-    use ffdev_atomicdata_control
-    use ffdev_nb2nb_control
     use ffdev_parallel
-    use ffdev_atomicdata
-    use ffdev_disp
 
     implicit none
     character(len=MAX_PATH)     :: ctrlname     ! input control file name
@@ -84,8 +78,6 @@ program ffdev_optimize_program
     write(DEV_OUT,*)
     call ffdev_utils_heading(DEV_OUT,'Default setup of subsystems', ':')
     call ffdev_parameters_ctrl_nbsetup(tmpfin,.false.)
-    call ffdev_atomicdata_ctrl(tmpfin,.false.)
-    call ffdev_buried_ctrl(tmpfin,.false.)
     call execute_mmopt(tmpfin,.false.)
 
     ! process control file -----------------------------------------------------
@@ -106,7 +98,6 @@ program ffdev_optimize_program
         call ffdev_parameters_ctrl_control(fin)
         call ffdev_parameters_ctrl_files(fin)
         call ffdev_parameters_ctrl_dih2cos(fin)
-        call ffdev_nb2nb_ctrl(fin)
     end if
 
     ! process target set file --------------------------------------------------
@@ -157,33 +148,6 @@ program ffdev_optimize_program
 
     ! finalize topologies in sets
     call ffdev_targetset_init_pts
-
-    if( mmd3_enabled ) then
-        ! run mmd3
-        call ffdev_mmd3_init
-        call ffdev_mmd3_run_stat
-    end if
-
-    ! run XDM stat if data available
-    if( xdm_enabled ) then
-        call ffdev_xdm_run_stat
-    end if
-
-    ! init DISP
-    if( disp_enabled ) then
-        call ffdev_disp_update_db
-    end if
-
-    ! print atomic database
-    if( atomicdata_enabled ) then
-        call ffdev_atomicdata_update_db
-        call ffdev_atomicdata_print
-    end if
-
-    ! buried atoms
-    if( buried_enabled ) then
-        call ffdev_buried_run_stat
-    end if
 
 ! ==============================================================================
 ! INITIAL PART - check for syntax errors in control file
@@ -434,7 +398,6 @@ subroutine execute_ffopt(grpin,pid,exec)
     use ffdev_ffopt_control
     use ffdev_ffopt
     use ffdev_geoopt
-    use ffdev_nb2nb
 
     implicit none
     type(PRMFILE_TYPE)  :: grpin
@@ -477,9 +440,8 @@ subroutine execute_ffopt(grpin,pid,exec)
             call ffdev_parameters_update_charge_stat
             call ffdev_parameters_print_charge_stat
         end if
-        call ffdev_nb2nb_gather_nbtypes
-        call ffdev_nb2nb_write_all_current_pots
-        call ffdev_nb2nb_scatter_nbtypes
+        call ffdev_parameters_gather_nbtypes
+        call ffdev_parameters_scatter_nbtypes
     end if
 
     return
@@ -496,7 +458,6 @@ subroutine execute_ffeval(grpin,pid,exec)
     use ffdev_ffopt_control
     use ffdev_ffopt
     use ffdev_geoopt
-    use ffdev_nb2nb
 
     implicit none
     type(PRMFILE_TYPE)  :: grpin
@@ -529,9 +490,8 @@ subroutine execute_ffeval(grpin,pid,exec)
             call ffdev_parameters_update_charge_stat
             call ffdev_parameters_print_charge_stat
         end if
-        call ffdev_nb2nb_gather_nbtypes
-        call ffdev_nb2nb_write_all_current_pots
-        call ffdev_nb2nb_scatter_nbtypes
+        call ffdev_parameters_gather_nbtypes
+        call ffdev_parameters_scatter_nbtypes
     end if
 
     return
