@@ -86,7 +86,6 @@ integer, parameter      :: SMMLOG_BEST          = 4
 ! ------------------------------------------------------------------------------
 ! internal setup
 logical                 :: errors_calc_ene      = .false.
-logical                 :: errors_calc_sapt     = .false.
 logical                 :: errors_calc_grad     = .false.
 logical                 :: errors_calc_hess     = .false.
 

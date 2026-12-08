@@ -75,7 +75,7 @@ SET(FFDEVEL_SRC
         optimizers/ffopt_control.f90
         optimizers/ffopt.f90
         optimizers/shark-ml1.cpp
-        optimizers/shark-ml3.cpp
+        # optimizers/shark-ml3.cpp
 
         )
 

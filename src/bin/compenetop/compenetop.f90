@@ -115,7 +115,6 @@ program ffdev_compenetop_program
     write(DEV_OUT,350) geo1%rep14_ene,geo2%rep14_ene,geo2%rep14_ene-geo1%rep14_ene
     write(DEV_OUT,355) geo1%dis14_ene,geo2%dis14_ene,geo2%dis14_ene-geo1%dis14_ene
     write(DEV_OUT,360) geo1%ele_ene,geo2%ele_ene,geo2%ele_ene-geo1%ele_ene
-    write(DEV_OUT,365) geo1%pen_ene,geo2%pen_ene,geo2%pen_ene-geo1%pen_ene
     write(DEV_OUT,370) geo1%rep_ene,geo2%rep_ene,geo2%rep_ene-geo1%rep_ene
     write(DEV_OUT,375) geo1%dis_ene,geo2%dis_ene,geo2%dis_ene-geo1%dis_ene
     write(DEV_OUT,380) geo1%total_ene,geo2%total_ene,geo2%total_ene-geo1%total_ene
@@ -136,7 +135,6 @@ program ffdev_compenetop_program
 350 format('# E14rep     = ',F20.7,1X,F20.7,1X,F20.7)
 355 format('# E14dis     = ',F20.7,1X,F20.7,1X,F20.7)
 360 format('# Eele       = ',F20.7,1X,F20.7,1X,F20.7)
-365 format('# Epen       = ',F20.7,1X,F20.7,1X,F20.7)
 370 format('# Erep       = ',F20.7,1X,F20.7,1X,F20.7)
 375 format('# Edis       = ',F20.7,1X,F20.7,1X,F20.7)
 380 format('# Etotal     = ',F20.7,1X,F20.7,1X,F20.7)

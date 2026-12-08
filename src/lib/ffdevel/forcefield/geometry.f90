@@ -410,7 +410,7 @@ subroutine ffdev_geometry_load_1point(geo,stream)
     type(GEOMETRY)      :: geo
     logical             :: stream
     ! --------------------------------------------
-    integer             :: i,j,k,l,alloc_stat,read_stat,ri,rj,xdm_mode
+    integer             :: i,j,k,l,alloc_stat,read_stat,ri
     character(len=255)  :: line,buffer
     character(len=80)   :: key,sym,subkey
     real(DEVDP)         :: rnum
@@ -1091,7 +1091,6 @@ subroutine ffdev_geometry_info_point(geo,mode)
     integer             :: mode
     ! --------------------------------------------
     character(len=40)   :: lname
-    character(len=1)    :: enef, prbf, chrgf, saptf
     integer             :: n
     ! --------------------------------------------------------------------------
 

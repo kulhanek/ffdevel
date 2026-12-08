@@ -38,7 +38,6 @@ subroutine ffdev_errors_init()
 
     ! clear what should be calculated
     errors_calc_ene     = .false.
-    errors_calc_sapt    = .false.
     errors_calc_grad    = .false.
     errors_calc_hess    = .false.
 
@@ -66,7 +65,6 @@ subroutine ffdev_errors_error_setup_domains(opterr)
 
     ! clear what should be calculated
     errors_calc_ene     = .false.
-    errors_calc_sapt    = .false.
     errors_calc_grad    = .false.
     errors_calc_hess    = .false.
 
@@ -78,12 +76,10 @@ subroutine ffdev_errors_error_setup_domains(opterr)
 ! FIXME - energy - OK, zerograd - OK, fix the rest of errors
 ! to be moved to individual classes
 !    errors_calc_ene  = EnableEnergyError .or. EnableProbeError
-!    errors_calc_sapt = EnableSAPTError
 !    errors_calc_grad = EnableZeroGradError
 !
 !    if( .not. opterr ) then
 !        errors_calc_ene  = errors_calc_ene  .or. PrintEnergyErrorSummary .or. PrintProbeErrorSummary
-!        errors_calc_sapt = errors_calc_sapt .or. PrintSAPTErrorSummary
 !        errors_calc_grad = errors_calc_grad .or. PrintZeroGradErrorSummary
 !    end if
 

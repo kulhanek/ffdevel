@@ -2548,6 +2548,33 @@ subroutine ffdev_params_print_ranges
 end subroutine ffdev_params_print_ranges
 
 ! ==============================================================================
+! subroutine ffdev_params_get_lower_bounds
+! ==============================================================================
+
+subroutine ffdev_params_get_lower_bounds(tmpx)
+
+    use ffdev_parameters_dat
+    use ffdev_targetset_dat
+    use ffdev_topology
+    use ffdev_utils
+
+    implicit none
+    real(DEVDP)     :: tmpx(:)
+    ! --------------------------------------------
+    integer         :: i, id
+    ! --------------------------------------------------------------------------
+
+    id = 0
+    do i=1,nparams
+        if( .not. params(i)%enabled ) cycle
+        id = id + 1
+        tmpx(id) = ffdev_params_get_lower_bound(params(i)%realm)
+    end do
+    if( id .ne. nactparms ) stop ! safety fuse
+
+end subroutine ffdev_params_get_lower_bounds
+
+! ==============================================================================
 ! function ffdev_params_get_lower_bound_for_prms
 ! ==============================================================================
 
@@ -2679,6 +2706,33 @@ subroutine ffdev_params_set_lower_bound(realm,mvalue)
     end select
 
 end subroutine ffdev_params_set_lower_bound
+
+! ==============================================================================
+! subroutine ffdev_params_get_upper_bounds
+! ==============================================================================
+
+subroutine ffdev_params_get_upper_bounds(tmpx)
+
+    use ffdev_parameters_dat
+    use ffdev_targetset_dat
+    use ffdev_topology
+    use ffdev_utils
+
+    implicit none
+    real(DEVDP)     :: tmpx(:)
+    ! --------------------------------------------
+    integer         :: i, id
+    ! --------------------------------------------------------------------------
+
+    id = 0
+    do i=1,nparams
+        if( .not. params(i)%enabled ) cycle
+        id = id + 1
+        tmpx(id) = ffdev_params_get_upper_bound(params(i)%realm)
+    end do
+    if( id .ne. nactparms ) stop ! safety fuse
+
+end subroutine ffdev_params_get_upper_bounds
 
 ! ==============================================================================
 ! function ffdev_params_get_upper_bound_for_prms

@@ -29,8 +29,6 @@ program ffdev_optimize_program
     use ffdev_targetset
     use ffdev_errors
     use ffdev_errors_dat
-    use ffdev_xdm
-    use ffdev_mmd3
     use ffdev_timers
     use ffdev_parallel
 
