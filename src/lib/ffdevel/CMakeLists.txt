@@ -13,6 +13,9 @@ SET(FFDEVEL_SRC
         parallel_dat.f90
         parallel.f90
 
+        forcefield/solvents_dat.f90
+        forcefield/solvents_control.f90
+
         forcefield/topology_utils.f90
         forcefield/topology_dat.f90
         forcefield/topology.f90
@@ -30,6 +33,7 @@ SET(FFDEVEL_SRC
         forcefield/nbmodes/LJ.f90
         forcefield/nbmodes/topology_lj.f90
 
+        forcefield/solvents/amber-gbsa/amber_gbsa.f90
 
         parameters/errors/errors.f90
         parameters/errors/errors_dat.f90

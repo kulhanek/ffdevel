@@ -54,6 +54,8 @@ type GEOMETRY
     real(DEVDP)             :: ele_ene          ! electrostatics
     real(DEVDP)             :: rep_ene          ! vdW - repulsion
     real(DEVDP)             :: dis_ene          ! vdW - dispersion
+    real(DEVDP)             :: solel_ene        ! solvation energy - electrostatic contribution
+    real(DEVDP)             :: solnp_ene        ! solvation energy - non-polar contribution
     real(DEVDP)             :: total_ene        ! total energy from MM
 
 ! derivatives, etc.

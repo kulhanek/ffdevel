@@ -51,6 +51,9 @@ subroutine ffdev_geometry_init(geo)
     geo%rep_ene = 0
     geo%dis_ene = 0
 
+    geo%solel_ene = 0
+    geo%solnp_ene = 0
+
     geo%total_ene = 0
 
     geo%weight = 0

@@ -197,6 +197,8 @@ type TOPOLOGY
     ! this update  nb parameters
     logical                     :: nb_params_update
 
+! solvent   
+    integer                     :: solvent_id
 end type TOPOLOGY
 
 ! ------------------------------------------------------------------------------

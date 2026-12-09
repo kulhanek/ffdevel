@@ -50,6 +50,7 @@ subroutine ffdev_topology_init(top)
     top%nsymm_classes = 0
     top%total_charge = 0
     top%nb_params_update = .true.
+    top%solvent_id = 0
 
 end subroutine ffdev_topology_init
 
