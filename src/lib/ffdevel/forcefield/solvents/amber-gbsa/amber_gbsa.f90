@@ -24,7 +24,7 @@ use ffdev_solvents_dat
 
 ! ------------------------------------------------------------------------------
 
-private :: evaluate_igb5, evaluate_gbsa1, screened_integral
+private :: evaluate_igb5, evaluate_gbsa1, screened_integral, pair_direction
 
 ! igb = 5 parameters
 
@@ -103,6 +103,7 @@ type, extends(SolventType) :: AMBERGBSAType
         procedure           :: load_solvene             => ffdev_amber_gbsa_load
         procedure           :: calc_solvene_energy      => ffdev_amber_gbsa_calc_energy
         procedure           :: calc_solvene_gradient    => ffdev_amber_gbsa_calc_gradient
+        procedure           :: calc_solvene_hessian     => ffdev_amber_gbsa_calc_hessian
 end type AMBERGBSAType
 
 contains
@@ -252,7 +253,7 @@ end subroutine ffdev_amber_gbsa_load
 ! Subroutine: evaluate_igb5
 !===============================================================================
 
-subroutine evaluate_igb5(mysol,top,geo,gradient)
+subroutine evaluate_igb5(mysol,top,geo,gradient,seed_atom,component,column)
 
     use ffdev_topology_dat
     use ffdev_geometry_dat
@@ -263,6 +264,8 @@ subroutine evaluate_igb5(mysol,top,geo,gradient)
     type(GEOMETRY)          :: geo
     logical, intent(in)     :: gradient
     ! --------------------------------------------
+    integer, optional, intent(in) :: seed_atom, component
+    real(DEVDP), optional, intent(inout) :: column(:,:)
     real(DEVDP)             :: radius(top%natoms), intrinsic(top%natoms), screened(top%natoms)
     real(DEVDP)             :: born(top%natoms), charge(top%natoms)
     real(DEVDP)             :: r, r2, integral, contribution, psi, tanh_psi
@@ -274,9 +277,21 @@ subroutine evaluate_igb5(mysol,top,geo,gradient)
     real(DEVDP)             :: weights(top%natoms), total_weight, center(3), displacement(3)
     real(DEVDP)             :: inertia(3,3), determinant
     real(DEVDP)             :: cofactor(3,3), trace_cofactor
-    logical                 :: geometric_arad
+    real(DEVDP)             :: born_dot(top%natoms), born_integral_dot(top%natoms), grad_born_dot(top%natoms)
+    real(DEVDP)             :: integral_dot, psi_dot, tanh_dot, obc_slope, screened_curvature
+    real(DEVDP)             :: direction(3), r_dot, r2_dot, product_dot, overlap_dot, exponent_dot, fgb_dot
+    real(DEVDP)             :: shift_dot, grad_shift_dot, grad_fgb_dot, grad_product_dot
+    real(DEVDP)             :: pair_scale, pair_scale_dot, pair_dot(3)
+    real(DEVDP)             :: inertia_dot(3,3), cofactor_dot(3,3), trace_cofactor_dot, det_dot
+    real(DEVDP)             :: displacement_dot(3), center_dot(3), shape_gradient(3), shape_gradient_dot(3)
+    logical                 :: geometric_arad, hessian
     integer                 :: i, j, k, z, ti, axis, row, col, row2, row3, col2, col3
     ! --------------------------------------------------------------------------
+
+    hessian = present(column)
+    shift_dot = 0.0d0
+    grad_shift_dot = 0.0d0
+    grad_born_dot = 0.0d0
 
     do i=1,top%natoms
         ti = top%atoms(i)%typeid
@@ -303,10 +318,20 @@ subroutine evaluate_igb5(mysol,top,geo,gradient)
     ! Integrate each neighbor's screened sphere outside atom i's intrinsic sphere.
     do i=1,top%natoms
         integral = 0.0d0
+        integral_dot = 0.0d0
         do j=1,top%natoms
             if( i == j ) cycle
-            r = sqrt(sum((geo%crd(:,i) - geo%crd(:,j))**2))
-            call screened_integral(intrinsic(i),screened(j),r,contribution)
+            displacement = geo%crd(:,i) - geo%crd(:,j)
+            r = sqrt(sum(displacement**2))
+            if( hessian ) then
+                call screened_integral(intrinsic(i),screened(j),r,contribution,dintegral_dr)
+                if( r > 0.0d0 ) then
+                    direction = pair_direction(i,j,seed_atom,component)
+                    integral_dot = integral_dot + dintegral_dr * dot_product(displacement,direction)/r
+                end if
+            else
+                call screened_integral(intrinsic(i),screened(j),r,contribution)
+            end if
             integral = integral + contribution
         end do
 
@@ -314,8 +339,17 @@ subroutine evaluate_igb5(mysol,top,geo,gradient)
         tanh_psi = tanh(igb5_alpha*psi - igb5_beta*psi**2 + igb5_gamma*psi**3)
         born(i) = 1.0d0 / (1.0d0/intrinsic(i) - tanh_psi/radius(i))
         if( gradient ) then
-            born_integral(i) = born(i)**2 * (1.0d0 - tanh_psi**2) * intrinsic(i)/radius(i) * &
-                               (igb5_alpha - 2.0d0*igb5_beta*psi + 3.0d0*igb5_gamma*psi**2)
+            obc_slope = igb5_alpha - 2.0d0*igb5_beta*psi + 3.0d0*igb5_gamma*psi**2
+            born_integral(i) = born(i)**2 * (1.0d0 - tanh_psi**2) * intrinsic(i)/radius(i) * obc_slope
+        end if
+        if( hessian ) then
+            psi_dot = intrinsic(i) * integral_dot
+            tanh_dot = (1.0d0 - tanh_psi**2) * obc_slope * psi_dot
+            born_dot(i) = born_integral(i) * integral_dot
+            born_integral_dot(i) = 2.0d0*born_dot(i)/born(i)*born_integral(i) + &
+                born(i)**2*intrinsic(i)/radius(i) * &
+                ((1.0d0 - tanh_psi**2)*(-2.0d0*igb5_beta + 6.0d0*igb5_gamma*psi)*psi_dot &
+                 - 2.0d0*tanh_psi*tanh_dot*obc_slope)
         end if
     end do
 
@@ -359,6 +393,42 @@ subroutine evaluate_igb5(mysol,top,geo,gradient)
         alpb_shift = alpb_factor / arad
     end if
 
+    if( geometric_arad .and. gradient ) then
+        if( hessian ) then
+            ! Differentiate the centered inertia. Center terms cancel in the
+            ! first derivative because the weighted displacements sum to zero.
+            displacement = geo%crd(:,seed_atom) - center
+            inertia_dot = 0.0d0
+            inertia_dot(:,component) = -weights(seed_atom)*displacement
+            inertia_dot(component,:) = inertia_dot(component,:) - weights(seed_atom)*displacement
+            do axis=1,3
+                inertia_dot(axis,axis) = inertia_dot(axis,axis) + 2.0d0*weights(seed_atom)*displacement(component)
+            end do
+            center_dot = 0.0d0
+            center_dot(component) = weights(seed_atom)/total_weight
+        end if
+        do col=1,3
+            col2 = mod(col,3) + 1
+            col3 = mod(col2,3) + 1
+            do row=1,3
+                row2 = mod(row,3) + 1
+                row3 = mod(row2,3) + 1
+                cofactor(row,col) = inertia(row2,col2)*inertia(row3,col3) - inertia(row2,col3)*inertia(row3,col2)
+                if( hessian ) then
+                    cofactor_dot(row,col) = inertia_dot(row2,col2)*inertia(row3,col3) &
+                        + inertia(row2,col2)*inertia_dot(row3,col3) - inertia_dot(row2,col3)*inertia(row3,col2) &
+                        - inertia(row2,col3)*inertia_dot(row3,col2)
+                end if
+            end do
+        end do
+        trace_cofactor = cofactor(1,1) + cofactor(2,2) + cofactor(3,3)
+        if( hessian ) then
+            det_dot = sum(cofactor*inertia_dot)
+            shift_dot = -alpb_shift*det_dot/(6.0d0*determinant)
+            trace_cofactor_dot = cofactor_dot(1,1) + cofactor_dot(2,2) + cofactor_dot(3,3)
+        end if
+    end if
+
     ! Sum the diagonal self terms and every distinct pair, including bonded pairs.
     energy = 0.0d0
     if( gradient ) then
@@ -381,26 +451,57 @@ subroutine evaluate_igb5(mysol,top,geo,gradient)
             end if
             screened_dielectric = inv_extdiel * exp(-kappa * fgb)
             dielectric = inv_intdiel - screened_dielectric
-            energy = energy - charge_product * dielectric * (1.0d0/fgb + alpb_shift)
+            if( .not. hessian ) energy = energy - charge_product * dielectric * (1.0d0/fgb + alpb_shift)
             if( .not. gradient ) cycle
 
             denergy_dfgb = igb5_coulomb * charge_product * (dielectric/fgb**2 - &
                            kappa*screened_dielectric*(1.0d0/fgb + alpb_shift))
             denergy_dshift = denergy_dshift - igb5_coulomb * charge_product * dielectric
+            if( hessian ) then
+                if( i == j ) then
+                    fgb_dot = born_dot(i)
+                else
+                    direction = pair_direction(i,j,seed_atom,component)
+                    r2_dot = 2.0d0*dot_product(displacement,direction)
+                    product_dot = born_dot(i)*born(j) + born(i)*born_dot(j)
+                    exponent_dot = (0.25d0*r2_dot - exponent*product_dot)/born_product
+                    overlap_dot = -overlap*exponent_dot
+                    fgb_dot = (r2_dot + product_dot*overlap + born_product*overlap_dot)/(2.0d0*fgb)
+                end if
+                grad_fgb_dot = igb5_coulomb*charge_product * ( &
+                    (2.0d0*kappa*screened_dielectric/fgb**2 - 2.0d0*dielectric/fgb**3 &
+                     + kappa**2*screened_dielectric*(1.0d0/fgb + alpb_shift))*fgb_dot &
+                    - kappa*screened_dielectric*shift_dot)
+                grad_shift_dot = grad_shift_dot - igb5_coulomb*charge_product*kappa*screened_dielectric*fgb_dot
+            end if
             if( i == j ) then
+                if( hessian ) grad_born_dot(i) = grad_born_dot(i) + grad_fgb_dot
                 denergy_dborn(i) = denergy_dborn(i) + denergy_dfgb
             else
-                pair_gradient = denergy_dfgb * (1.0d0 - 0.25d0*overlap)/fgb * displacement
-                geo%grd(:,i) = geo%grd(:,i) + pair_gradient
-                geo%grd(:,j) = geo%grd(:,j) - pair_gradient
-
+                pair_scale = (1.0d0 - 0.25d0*overlap)/fgb
                 denergy_dproduct = denergy_dfgb * overlap * (1.0d0 + exponent)/(2.0d0*fgb)
                 denergy_dborn(i) = denergy_dborn(i) + denergy_dproduct * born(j)
                 denergy_dborn(j) = denergy_dborn(j) + denergy_dproduct * born(i)
+                if( hessian ) then
+                    pair_scale_dot = (-0.25d0*overlap_dot - pair_scale*fgb_dot)/fgb
+                    pair_dot = (grad_fgb_dot*pair_scale + denergy_dfgb*pair_scale_dot)*displacement &
+                        + denergy_dfgb*pair_scale*direction
+                    column(:,i) = column(:,i) + pair_dot
+                    column(:,j) = column(:,j) - pair_dot
+
+                    grad_product_dot = (grad_fgb_dot*overlap*(1.0d0 + exponent) &
+                        - denergy_dfgb*overlap*exponent*exponent_dot)/(2.0d0*fgb) - denergy_dproduct*fgb_dot/fgb
+                    grad_born_dot(i) = grad_born_dot(i) + grad_product_dot*born(j) + denergy_dproduct*born_dot(j)
+                    grad_born_dot(j) = grad_born_dot(j) + grad_product_dot*born(i) + denergy_dproduct*born_dot(i)
+                else
+                    pair_gradient = denergy_dfgb * pair_scale * displacement
+                    geo%grd(:,i) = geo%grd(:,i) + pair_gradient
+                    geo%grd(:,j) = geo%grd(:,j) - pair_gradient
+                end if
             end if
         end do
     end do
-    geo%solel_ene = igb5_coulomb * energy
+    if( .not. hessian ) geo%solel_ene = igb5_coulomb * energy
 
     if( .not. gradient ) return
 
@@ -410,31 +511,47 @@ subroutine evaluate_igb5(mysol,top,geo,gradient)
             if( i == j ) cycle
             displacement = geo%crd(:,i) - geo%crd(:,j)
             r = sqrt(sum(displacement**2))
-            if( r == 0.0d0 ) cycle
-            call screened_integral(intrinsic(i),screened(j),r,contribution,dintegral_dr)
-            pair_gradient = denergy_dborn(i) * born_integral(i) * dintegral_dr/r * displacement
-            geo%grd(:,i) = geo%grd(:,i) + pair_gradient
-            geo%grd(:,j) = geo%grd(:,j) - pair_gradient
+            if( hessian ) then
+                call screened_integral(intrinsic(i),screened(j),r,contribution,dintegral_dr,screened_curvature)
+                direction = pair_direction(i,j,seed_atom,component)
+                pair_scale = denergy_dborn(i)*born_integral(i)
+                if( r > 0.0d0 ) then
+                    r_dot = dot_product(displacement,direction)/r
+                    pair_scale_dot = grad_born_dot(i)*born_integral(i) + denergy_dborn(i)*born_integral_dot(i)
+                    pair_dot = ((pair_scale_dot*dintegral_dr + pair_scale*screened_curvature*r_dot)/r &
+                        - pair_scale*dintegral_dr*r_dot/r**2)*displacement + pair_scale*dintegral_dr/r*direction
+                else
+                    pair_dot = pair_scale*screened_curvature*direction
+                end if
+                column(:,i) = column(:,i) + pair_dot
+                column(:,j) = column(:,j) - pair_dot
+            else
+                if( r == 0.0d0 ) cycle
+                call screened_integral(intrinsic(i),screened(j),r,contribution,dintegral_dr)
+                pair_gradient = denergy_dborn(i) * born_integral(i) * dintegral_dr/r * displacement
+                geo%grd(:,i) = geo%grd(:,i) + pair_gradient
+                geo%grd(:,j) = geo%grd(:,j) - pair_gradient
+            end if
         end do
     end do
 
     if( geometric_arad ) then
-        do col=1,3
-            col2 = mod(col,3) + 1
-            col3 = mod(col2,3) + 1
-            do row=1,3
-                row2 = mod(row,3) + 1
-                row3 = mod(row2,3) + 1
-                cofactor(row,col) = inertia(row2,col2)*inertia(row3,col3) - inertia(row2,col3)*inertia(row3,col2)
-            end do
-        end do
-        trace_cofactor = cofactor(1,1) + cofactor(2,2) + cofactor(3,3)
-        ! The center derivative cancels because the weighted displacements sum to zero.
         ! The ALPB shift is proportional to det(inertia)**(-1/6).
         do i=1,top%natoms
             displacement = geo%crd(:,i) - center
-            geo%grd(:,i) = geo%grd(:,i) - denergy_dshift * alpb_shift * weights(i)/(3.0d0*determinant) * &
-                           (trace_cofactor*displacement - matmul(cofactor,displacement))
+            shape_gradient = trace_cofactor*displacement - matmul(cofactor,displacement)
+            pair_scale = -alpb_shift*weights(i)/(3.0d0*determinant)
+            if( hessian ) then
+                displacement_dot = -center_dot
+                if( i == seed_atom ) displacement_dot(component) = displacement_dot(component) + 1.0d0
+                shape_gradient_dot = trace_cofactor_dot*displacement - matmul(cofactor_dot,displacement) &
+                    + trace_cofactor*displacement_dot - matmul(cofactor,displacement_dot)
+                pair_scale_dot = pair_scale*(-7.0d0/6.0d0)*det_dot/determinant
+                column(:,i) = column(:,i) + (grad_shift_dot*pair_scale + denergy_dshift*pair_scale_dot)*shape_gradient &
+                    + denergy_dshift*pair_scale*shape_gradient_dot
+            else
+                geo%grd(:,i) = geo%grd(:,i) + denergy_dshift*pair_scale*shape_gradient
+            end if
         end do
     end if
 
@@ -443,22 +560,25 @@ end subroutine evaluate_igb5
 ! ------------------------------------------------------------------------------
 
 ! Integrate the screened sphere of j outside the intrinsic sphere of i.
-subroutine screened_integral(ri,sj,r,contribution,derivative)
+subroutine screened_integral(ri,sj,r,contribution,derivative,curvature)
 
     implicit none
     real(DEVDP), intent(in)             :: ri, sj, r
     real(DEVDP), intent(out)            :: contribution
-    real(DEVDP), intent(out), optional  :: derivative
+    real(DEVDP), intent(out), optional  :: derivative, curvature
     real(DEVDP)                         :: lower, upper, dlower, factor, log_ratio, inverse_square_diff
+    real(DEVDP)                         :: factor_prime, inv_sq_prime, log_prime
     logical                             :: encloses
     ! --------------------------------------------------------------------------
 
     contribution = 0.0d0
     if( present(derivative) ) derivative = 0.0d0
+    if( present(curvature) ) curvature = 0.0d0
     upper = r + sj
     if( upper <= ri ) return
     if( r == 0.0d0 ) then
         contribution = 1.0d0/ri - 1.0d0/sj
+        if( present(curvature) ) curvature = -4.0d0/(3.0d0*sj**3)
         return
     end if
 
@@ -470,23 +590,47 @@ subroutine screened_integral(ri,sj,r,contribution,derivative)
     contribution = 0.5d0 * (1.0d0/lower - 1.0d0/upper + factor*inverse_square_diff + log_ratio/(2.0d0*r))
     if( encloses ) contribution = contribution + 1.0d0/ri - 1.0d0/lower
 
-    if( present(derivative) ) then
+    if( present(derivative) .or. present(curvature) ) then
         dlower = 0.0d0
         if( abs(r - sj) > ri ) dlower = sign(1.0d0,r - sj)
+        factor_prime = 0.25d0*(1.0d0 + (sj/r)**2)
+        inv_sq_prime = 2.0d0*(dlower/lower**3 - 1.0d0/upper**3)
+        log_prime = dlower/lower - 1.0d0/upper
+    end if
+    if( present(derivative) ) then
         derivative = 0.5d0 * (-dlower/lower**2 + 1.0d0/upper**2 &
-                     + 0.25d0*(1.0d0 + (sj/r)**2)*inverse_square_diff &
-                     + 2.0d0*factor*(dlower/lower**3 - 1.0d0/upper**3) &
-                     + (dlower/lower - 1.0d0/upper - log_ratio/r)/(2.0d0*r))
+                     + factor_prime*inverse_square_diff + factor*inv_sq_prime &
+                     + (log_prime - log_ratio/r)/(2.0d0*r))
         if( encloses ) derivative = derivative + dlower/lower**2
+    end if
+    if( present(curvature) ) then
+        curvature = 0.5d0 * (2.0d0*(dlower**2/lower**3 - 1.0d0/upper**3) &
+                    - sj**2/(2.0d0*r**3)*inverse_square_diff + 2.0d0*factor_prime*inv_sq_prime &
+                    + 6.0d0*factor*(1.0d0/upper**4 - dlower**2/lower**4) &
+                    + (1.0d0/upper**2 - (dlower/lower)**2 - 2.0d0*log_prime/r + 2.0d0*log_ratio/r**2)/(2.0d0*r))
+        if( encloses ) curvature = curvature - 2.0d0*dlower**2/lower**3
     end if
 
 end subroutine screened_integral
+
+! Directional derivative of the displacement x(i) - x(j).
+function pair_direction(i,j,atom,component) result(direction)
+
+    implicit none
+    integer, intent(in) :: i, j, atom, component
+    real(DEVDP)        :: direction(3)
+
+    direction = 0.0d0
+    if( i == atom ) direction(component) = 1.0d0
+    if( j == atom ) direction(component) = -1.0d0
+
+end function pair_direction
 
 !===============================================================================
 ! Subroutine: evaluate_gbsa1
 !===============================================================================
 
-subroutine evaluate_gbsa1(mysol,top,geo,gradient)
+subroutine evaluate_gbsa1(mysol,top,geo,gradient,hessian)
 
     use ffdev_topology_dat
     use ffdev_geometry_dat
@@ -496,14 +640,20 @@ subroutine evaluate_gbsa1(mysol,top,geo,gradient)
     type(TOPOLOGY)          :: top
     type(GEOMETRY)          :: geo
     logical, intent(in)    :: gradient
+    logical, optional, intent(in) :: hessian
     ! --------------------------------------------
     real(DEVDP)     :: radius(top%natoms), coeff(4,top%natoms), cap_ij(top%natoms)
     real(DEVDP)     :: distance, sum_ij, sum_jk, sum_products, neighbor_area, area
     real(DEVDP)     :: cap_ij_gradient(3,top%natoms), weight
     integer         :: neighbors(top%natoms), num_neighbors, nj, nk
     integer         :: i, j, k, ti, z, heavy_bonds, letter
+    real(DEVDP)     :: distance_ij(top%natoms), cap_jk_gradient(3), mixed(3,3)
+    logical         :: calc_hessian
     character(2)    :: type_name
     ! --------------------------------------------------------------------------
+
+    calc_hessian = .false.
+    if( present(hessian) ) calc_hessian = hessian
 
     do i=1,top%natoms
         ti = top%atoms(i)%typeid
@@ -588,6 +738,7 @@ subroutine evaluate_gbsa1(mysol,top,geo,gradient)
             if( distance >= radius(i) + radius(j) ) cycle
             num_neighbors = num_neighbors + 1
             neighbors(num_neighbors) = j
+            if( calc_hessian ) distance_ij(num_neighbors) = distance
             cap_ij(num_neighbors) = cap_area(radius(i), radius(j), distance)
             if( gradient ) cap_ij_gradient(:,num_neighbors) = cap_gradient(i,j,distance)
         end do
@@ -608,7 +759,15 @@ subroutine evaluate_gbsa1(mysol,top,geo,gradient)
                 neighbor_area = neighbor_area + cap_area(radius(j), radius(k), distance)
                 if( gradient ) then
                     weight = mysol%surften * (coeff(3,i) + coeff(4,i)*cap_ij(nj))
-                    call add_pair_gradient(j,k,weight*cap_gradient(j,k,distance))
+                    cap_jk_gradient = cap_gradient(j,k,distance)
+                    call add_pair_gradient(j,k,weight*cap_jk_gradient)
+                    if( calc_hessian ) then
+                        call add_hessian_block(j,k,j,k,weight*cap_hessian(j,k,distance))
+                        ! The product of two caps also couples their Cartesian gradients.
+                        mixed = mysol%surften*coeff(4,i)*outer_product(cap_ij_gradient(:,nj),cap_jk_gradient)
+                        call add_hessian_block(i,j,j,k,mixed)
+                        call add_hessian_block(j,k,i,j,transpose(mixed))
+                    end if
                 end if
             end do
             sum_jk = sum_jk + neighbor_area
@@ -616,6 +775,7 @@ subroutine evaluate_gbsa1(mysol,top,geo,gradient)
             if( gradient ) then
                 weight = mysol%surften * (coeff(2,i) + coeff(4,i)*neighbor_area)
                 call add_pair_gradient(i,j,weight*cap_ij_gradient(:,nj))
+                if( calc_hessian ) call add_hessian_block(i,j,i,j,weight*cap_hessian(i,j,distance_ij(nj)))
             end if
         end do
         area = area + coeff(1,i)*4.0d0*DEV_PI*radius(i)**2 + coeff(2,i)*sum_ij &
@@ -659,6 +819,44 @@ contains
         geo%grd(:,i) = geo%grd(:,i) + cartesian
         geo%grd(:,j) = geo%grd(:,j) - cartesian
     end subroutine add_pair_gradient
+
+    function cap_hessian(i,j,distance) result(block)
+        integer, intent(in)    :: i, j
+        real(DEVDP), intent(in) :: distance
+        real(DEVDP)             :: block(3,3), unit(3), radius_diff, slope, curvature
+        integer                 :: axis
+
+        block = 0.0d0
+        if( distance == 0.0d0 ) return
+        unit = (geo%crd(:,i) - geo%crd(:,j))/distance
+        radius_diff = radius(i)**2 - radius(j)**2
+        slope = DEV_PI*radius(i)*(radius_diff/distance**2 - 1.0d0)
+        curvature = -2.0d0*DEV_PI*radius(i)*radius_diff/distance**3
+        block = (curvature - slope/distance)*outer_product(unit,unit)
+        do axis=1,3
+            block(axis,axis) = block(axis,axis) + slope/distance
+        end do
+    end function cap_hessian
+
+    function outer_product(left,right) result(block)
+        real(DEVDP), intent(in) :: left(3), right(3)
+        real(DEVDP)             :: block(3,3)
+        integer                 :: axis
+
+        do axis=1,3
+            block(:,axis) = left*right(axis)
+        end do
+    end function outer_product
+
+    subroutine add_hessian_block(i,j,k,l,block)
+        integer, intent(in)     :: i, j, k, l
+        real(DEVDP), intent(in) :: block(3,3)
+
+        geo%hess(:,i,:,k) = geo%hess(:,i,:,k) + block
+        geo%hess(:,i,:,l) = geo%hess(:,i,:,l) - block
+        geo%hess(:,j,:,k) = geo%hess(:,j,:,k) - block
+        geo%hess(:,j,:,l) = geo%hess(:,j,:,l) + block
+    end subroutine add_hessian_block
 
 end subroutine evaluate_gbsa1
 
@@ -729,6 +927,49 @@ subroutine ffdev_amber_gbsa_calc_gradient(mysol,top,geo)
     end select
 
 end subroutine ffdev_amber_gbsa_calc_gradient
+
+!===============================================================================
+! Subroutine: ffdev_amber_gbsa_calc_hessian
+!===============================================================================
+
+subroutine ffdev_amber_gbsa_calc_hessian(mysol,top,geo)
+
+    use ffdev_topology_dat
+    use ffdev_geometry_dat
+    use ffdev_utils
+
+    implicit none
+    class(AMBERGBSAType)    :: mysol
+    type(TOPOLOGY)          :: top
+    type(GEOMETRY)          :: geo
+    type(GEOMETRY)         :: work
+    integer                :: seed_atom, component
+    ! --------------------------------------------------------------------------
+
+    select case(mysol%igb)
+        case(5)
+            call evaluate_igb5(mysol,top,geo,.true.)
+            ! Differentiate the IGB5 gradient in each Cartesian direction.
+            work%crd => geo%crd
+            do seed_atom=1,top%natoms
+                do component=1,3
+                    call evaluate_igb5(mysol,top,work,.true.,seed_atom,component,geo%hess(:,:,component,seed_atom))
+                end do
+            end do
+        case default
+            call ffdev_utils_exit(DEV_ERR,1,'igb not implemented in ffdev_amber_gbsa_calc_hessian')
+    end select
+
+    select case(mysol%gbsa)
+        case(0)
+            ! nothing to be here
+        case(1)
+            call evaluate_gbsa1(mysol,top,geo,.true.,hessian=.true.)
+        case default
+            call ffdev_utils_exit(DEV_ERR,1,'gbsa not implemented in ffdev_amber_gbsa_calc_hessian')
+    end select
+
+end subroutine ffdev_amber_gbsa_calc_hessian
 
 ! ------------------------------------------------------------------------------
 

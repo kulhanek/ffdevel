@@ -33,6 +33,8 @@ subroutine ffdev_hessian_all(top,geo,skipnb)
     use ffdev_geometry
     use ffdev_utils
     use ffdev_timers
+    use ffdev_solvents_dat
+    
     use ffdev_nbmode_LJ
 
     implicit none
@@ -61,6 +63,9 @@ subroutine ffdev_hessian_all(top,geo,skipnb)
     geo%ele_ene = 0.0d0
     geo%rep_ene = 0.0d0
     geo%dis_ene = 0.0d0
+
+    geo%solel_ene = 0.0d0
+    geo%solnp_ene = 0.0d0
 
     geo%total_ene = 0.0d0
     geo%rst_energy = 0.0d0
@@ -92,9 +97,14 @@ subroutine ffdev_hessian_all(top,geo,skipnb)
         end select
     end if
 
+    if( top%solvent_id > 0 ) then
+        call SolventList(top%solvent_id)%Solvent%calc_solvene_hessian(top,geo)
+    end if
+
     geo%total_ene = geo%bond_ene + geo%angle_ene + geo%dih_ene + geo%impropr_ene &
                   + geo%ele14_ene + geo%rep14_ene + geo%dis14_ene  &
-                  + geo%ele_ene + geo%rep_ene + geo%dis_ene
+                  + geo%ele_ene + geo%rep_ene + geo%dis_ene &
+                  + geo%solel_ene + geo%solnp_ene
 
 end subroutine ffdev_hessian_all
 
