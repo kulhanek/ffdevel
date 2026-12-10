@@ -1,0 +1,12 @@
+source leaprc.gaff2
+
+# load the system
+SYS = loadmol2 sys.mol2
+loadamberparams sys.frcmod
+
+# required by igb=5
+set default PBradii mbondi2
+
+# save the system
+saveamberparm SYS sys.parm7 sys.rst7
+quit

@@ -1,0 +1,19 @@
+#!/bin/bash
+
+module add amber
+
+I=1
+while read TOP; do
+    {
+    DIR=$(dirname $TOP)
+    SYS=$(basename $DIR)
+    mkdir -p 03.references/$SYS || exit 1
+    cp 02.library/$SYS/sys.parm7 02.library/$SYS/sys.rst7 03.references/$SYS/ || exit 2
+    cd 03.references/$SYS/ || exit 3
+    sander -O -i ../../tmp/opt.in -p sys.parm7 -c sys.rst7 -o opt.log -r opt.rst7 || exit 4
+    sander -O -i ../../tmp/opt-igb5.in -p sys.parm7 -c sys.rst7 -o opt-igb5.log -r opt-igb5.rst7 || exit 5
+    cd ../..
+    ((I++))
+    } < /dev/null
+done < <(find 02.library -name '*.parm7')
+

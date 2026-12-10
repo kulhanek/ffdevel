@@ -28,6 +28,8 @@ program ffdev_mmoptimize
     use ffdev_geoopt_control
     use ffdev_gradient_utils
     use ffdev_geoopt
+    use ffdev_solvents_dat
+    use ffdev_solvents_control
 
     implicit none
     character(len=MAX_PATH) :: ctrlname      ! input control file name
@@ -78,6 +80,9 @@ program ffdev_mmoptimize
     call ffdev_geoopt_ctrl_files(fin)
     call ffdev_geoopt_ctrl_minimize(fin)
 
+    ! try to load solvent
+    call ffdev_solvents_ctrl(fin)
+
     ! check if everything was read
     if( prmfile_count_ulines(fin) .ne. 0 ) then
         write(DEV_OUT,*)
@@ -112,6 +117,14 @@ program ffdev_mmoptimize
 
     ! check coordinates and topology
     call ffdev_geometry_check_z(top,geo)
+
+    if( NumOfSolvents .gt. 1) then
+        call ffdev_utils_exit(DEV_ERR,1,'Only one solvent can be specified in the control file!')
+    end if
+
+    if( NumOfSolvents .eq. 1 ) then
+        top%solvent_id = 1
+    end if
 
     ! trajectory
     call ffdev_geoopt_opentraj(top)

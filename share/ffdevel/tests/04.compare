@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Compare FFDevel and Sander total energies for both solvent settings."""
+
+import argparse
+import math
+from pathlib import Path
+import re
+import sys
+
+
+CASES = (
+    ("vacuum", "opt.log", "opt-ene.log"),
+    ("igb5", "opt-igb5.log", "opt-ene-igb5.log"),
+)
+NUMBER = r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[EeDd][+-]?[0-9]+)?"
+AMBER_TERM = re.compile(rf"([A-Z0-9-]+(?: [A-Z]+)?)\s*=\s*({NUMBER})(?=\s|$)")
+AMBER_HEADER = re.compile(r"^\s*NSTEP\s+ENERGY\b.*$", re.MULTILINE)
+FFDEVEL_TOTAL = re.compile(rf"^[ \t]*Etotal[ \t]*=[ \t]*({NUMBER})[ \t]*$", re.MULTILINE)
+
+
+def energy_value(token):
+    value = float(token.replace("D", "E").replace("d", "e"))
+    if not math.isfinite(value):
+        raise ValueError(f"non-finite energy {token}")
+    return value
+
+
+def sander_total(path, mode):
+    sections = AMBER_HEADER.split(path.read_text())
+    if len(sections) == 1:
+        raise ValueError(f"{path}: no Sander energy summary")
+    lines = [line.strip() for line in sections[-1].splitlines() if line.strip()]
+
+    # Sum the final components, which retain more decimal places than ENERGY.
+    terms = {}
+    for line in lines[1:]:
+        matches = AMBER_TERM.findall(line)
+        if not matches:
+            break
+        terms.update((key, energy_value(value)) for key, value in matches)
+
+    # Sander reports EGB for igb=6 vacuum runs and HBOND for igb=0.
+    required = {"BOND", "ANGLE", "DIHED", "VDWAALS", "EEL",
+                "1-4 VDW", "1-4 EEL", "RESTRAINT"}
+    if mode == "igb5" or "EGB" in terms:
+        required.add("EGB")
+    elif "HBOND" in terms:
+        required.add("HBOND")
+    else:
+        raise ValueError(f"{path}: final summary missing EGB or HBOND")
+    missing = required - terms.keys()
+    if missing:
+        raise ValueError(f"{path}: final summary missing {', '.join(sorted(missing))}")
+    return math.fsum(terms[key] for key in required | ({"ESURF"} & terms.keys()))
+
+
+def ffdevel_total(path):
+    totals = FFDEVEL_TOTAL.findall(path.read_text())
+    if not totals:
+        raise ValueError(f"{path}: no valid Etotal")
+    return energy_value(totals[-1])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tolerance", type=float, default=0.001,
+                        help="absolute tolerance in kcal/mol (default: %(default)s)")
+    args = parser.parse_args()
+    if not math.isfinite(args.tolerance) or args.tolerance < 0:
+        parser.error("--tolerance must be finite and nonnegative")
+
+    root = Path(__file__).resolve().parent
+    references = root / "03.references"
+    ffdevel = root / "04.ffdevel"
+    ids = {entry.name for folder in (references, ffdevel) if folder.is_dir()
+           for entry in folder.iterdir() if entry.is_dir() and re.fullmatch(r"[0-9]+", entry.name)}
+    if not ids:
+        print("No numeric system directories found in 03.references or 04.ffdevel.", file=sys.stderr)
+        return 1
+
+    failed = False
+    for system in sorted(ids, key=lambda value: (int(value), value)):
+        passed = True
+        for mode, reference_log, ffdevel_log in CASES:
+            try:
+                reference = sander_total(references / system / reference_log, mode)
+                actual = ffdevel_total(ffdevel / system / ffdevel_log)
+            except (OSError, ValueError) as error:
+                print(f"{system} {mode}: {error}", file=sys.stderr)
+                passed = False
+                continue
+            delta = actual - reference
+            if abs(delta) > args.tolerance:
+                print(f"{system} {mode}: FFDevel {actual:.7f}, Sander {reference:.4f}, "
+                      f"difference {delta:+.7f} kcal/mol", file=sys.stderr)
+                passed = False
+        print(f"{system} {'OK' if passed else 'FAIL'}")
+        failed |= not passed
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

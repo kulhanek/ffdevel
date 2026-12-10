@@ -1,0 +1,5 @@
+{SOLVENTS}
+[amber-gbsa]
+name water
+igb  5
+gbsa 0

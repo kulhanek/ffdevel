@@ -9,3 +9,6 @@ Makefile
 /include/
 /tests/
 FFDevel.creator.user
+share/ffdevel/tests/02.library
+share/ffdevel/tests/03.references
+share/ffdevel/tests/04.ffdevel

@@ -1,0 +1,17 @@
+Vacuum geometry optimization with XMIN (L-BFGS), igb=6 --> vacuum
+&cntrl
+  imin   = 1,
+  ntmin  = 3,
+  maxcyc = 10000,
+  drms   = 1.0e-4,
+  ntpr   = 100,
+  ntb    = 0,
+  igb    = 6,
+  cut    = 999.0,
+  ntc    = 1,
+  ntf    = 1,
+  ntr    = 0,
+/
+&lmod
+  xmin_method = 'LBFGS',
+/

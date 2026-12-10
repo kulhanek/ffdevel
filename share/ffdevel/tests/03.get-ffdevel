@@ -1,0 +1,22 @@
+#!/bin/bash
+
+module add cats
+export PATH="$PWD/../../../bin:$PATH"
+
+I=1
+while read TOP; do
+    {
+    DIR=$(dirname $TOP)
+    SYS=$(basename $DIR)
+    mkdir -p 04.ffdevel/$SYS || exit 1
+    cd 04.ffdevel/$SYS/ || exit 2
+    top2stop ../../02.library/$SYS/sys.parm7 sys.stop || exit 3
+    topcrd2crd ../../02.library/$SYS/sys.parm7 ../../03.references/$SYS/opt.rst7 --output xyz opt.xyz || exit 4
+    topcrd2crd ../../02.library/$SYS/sys.parm7 ../../03.references/$SYS/opt-igb5.rst7 --output xyz opt-igb5.xyz || exit 5
+    ffenergy sys.stop opt.xyz 2>&1 | tee opt-ene.log
+    ffenergy sys.stop opt-igb5.xyz solvent ../../tmp/solvent-igb5.in 2>&1 | tee opt-ene-igb5.log
+    cd ../..
+    ((I++))
+    } < /dev/null
+done < <(find 02.library -name '*.parm7')
+

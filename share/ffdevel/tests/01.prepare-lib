@@ -1,0 +1,19 @@
+#!/bin/bash
+
+module add openbabel amber
+
+I=1
+while read FILE NC COMMENT; do
+    {
+    STAGE=$(printf %05d $I)
+    mkdir -p 02.library/$STAGE
+    cd 02.library/$STAGE || exit 1
+    obabel ../../01.systems/$FILE -O input.mol2 2>&1 | tee obabel.log  || exit 2
+    antechamber -i input.mol2 -fi mol2 -o sys.mol2 -fo mol2 -rn SYS -nc $NC -at gaff2 -c bcc 2>&1 | tee antechamber.log || exit 3
+    parmchk2 -i sys.mol2 -o sys.frcmod -f mol2 -s gaff2 2>&1 | tee tleap.log|| exit 4
+    tleap -f ../../tmp/tleap.in || exit 5
+    cd ../..
+    ((I++))
+    } < /dev/null
+done < library.dat
+
