@@ -1194,6 +1194,56 @@ subroutine ffdev_geometry_info_ene(geo)
 end subroutine ffdev_geometry_info_ene
 
 ! ==============================================================================
+! subroutine ffdev_geometry_info_ene_amber
+! ==============================================================================
+
+subroutine ffdev_geometry_info_ene_amber(geo,top)
+
+    use ffdev_topology_dat, only: TOPOLOGY
+    use smf_periodic_table_dat, only: pt_symbols
+
+    implicit none
+    type(GEOMETRY), intent(in)           :: geo
+    type(TOPOLOGY), intent(in), optional :: top
+    real(DEVDP)                         :: rms, gmax
+    integer                             :: location(2), atom_index, z
+    character(4)                        :: atom_name
+    ! --------------------------------------------------------------------------
+
+    rms = 0.0d0
+    gmax = 0.0d0
+    atom_index = 0
+    atom_name = '0'
+    if( associated(geo%grd) .and. geo%natoms > 0 ) then
+        rms = sqrt(sum(geo%grd**2)/real(size(geo%grd),DEVDP))
+        ! Sander identifies the largest absolute Cartesian component.
+        location = maxloc(abs(geo%grd))
+        atom_index = location(2)
+        gmax = abs(geo%grd(location(1),atom_index))
+        if( present(top) ) then
+            atom_name = adjustl(top%atoms(atom_index)%name)
+        else if( associated(geo%z) ) then
+            z = geo%z(atom_index)
+            if( z >= lbound(pt_symbols,1) .and. z <= ubound(pt_symbols,1) ) atom_name = pt_symbols(z)
+        end if
+    end if
+
+    ! Use the sander GB minimization layout for the single-point result.
+    write(DEV_OUT,10)
+    write(DEV_OUT,20) 0, geo%total_ene + geo%rst_energy, rms, gmax, atom_name, atom_index
+    write(DEV_OUT,30) 'BOND   ', geo%bond_ene, 'ANGLE  ', geo%angle_ene, 'DIHED     ', geo%dih_ene + geo%impropr_ene
+    write(DEV_OUT,30) 'VDWAALS', geo%rep_ene + geo%dis_ene, 'EEL    ', geo%ele_ene, 'EGB       ', geo%solel_ene
+    write(DEV_OUT,30) '1-4 VDW', geo%rep14_ene + geo%dis14_ene, '1-4 EEL', geo%ele14_ene, 'RESTRAINT ', geo%rst_energy
+    write(DEV_OUT,40) geo%solnp_ene
+
+10 format(/,'       NSTEP       ENERGY          RMS            GMAX         NAME    NUMBER')
+20 format(5X,I5,6X,ES11.4,2(4X,ES11.4),5X,A4,I9,/)
+30 format(5X,2(A7,' = ',F13.4,2X),A10,' = ',F13.4)
+40 format(5X,'ESURF   = ',F13.4)
+
+end subroutine ffdev_geometry_info_ene_amber
+
+! ==============================================================================
 ! subroutine ffdev_geometry_info_point_header
 ! ==============================================================================
 

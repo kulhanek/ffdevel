@@ -135,6 +135,10 @@ program ffdev_energy_program
     call ffdev_utils_heading(DEV_OUT,'FF Energies','=')
     call ffdev_geometry_info_ene(geo)
 
+    write(DEV_OUT,*)
+    call ffdev_utils_heading(DEV_OUT,'FF AMBER Energies','=')
+    call ffdev_geometry_info_ene_amber(geo)
+
     call ffdev_timers_finalize(.true.)
 
     call ffdev_utils_footer('FF Energy')

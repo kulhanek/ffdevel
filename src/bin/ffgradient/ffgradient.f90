@@ -187,6 +187,10 @@ program ffdev_gradient_program
     call ffdev_geometry_info_ene(geo)
 
     write(DEV_OUT,*)
+    call ffdev_utils_heading(DEV_OUT,'FF AMBER Energies','=')
+    call ffdev_geometry_info_ene_amber(geo,top)
+
+    write(DEV_OUT,*)
     call ffdev_utils_heading(DEV_OUT,'FF Gradient','=')
     call ffdev_gradient_print(DEV_OUT,top,geo)
 
