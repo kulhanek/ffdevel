@@ -257,8 +257,7 @@ subroutine ffdev_energy_dihedrals(top,geo)
                     phi = -phi
         end if
 
-        ! apply offset
-        phi = phi - top%dihedral_types(ic)%o
+        ! regularize
         phi = modulo(phi+DEV_PI,2.0d0*DEV_PI)-DEV_PI
 
         select case(top%dihedral_types(ic)%mode)

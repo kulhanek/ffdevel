@@ -35,18 +35,17 @@ integer,parameter       :: REALM_DIH_SCNB   = 8
 integer,parameter       :: REALM_IMPR_V     = 9
 integer,parameter       :: REALM_IMPR_G     = 10
 integer,parameter       :: REALM_DIH_C      = 11
-integer,parameter       :: REALM_DIH_O      = 12
 
 ! non-bonded - vdW setup - LJ parameters
-integer,parameter       :: REALM_VDW_EPS    = 13
-integer,parameter       :: REALM_VDW_R0     = 14
+integer,parameter       :: REALM_VDW_EPS    = 12
+integer,parameter       :: REALM_VDW_R0     = 13
 
 ! non-bonded - electrostatics
-integer,parameter       :: REALM_PAC        = 15
+integer,parameter       :: REALM_PAC        = 14
 
 ! non-bonded - electrostatics
-integer,parameter       :: REALM_GLB_SCEE   = 16
-integer,parameter       :: REALM_GLB_SCNB   = 17
+integer,parameter       :: REALM_GLB_SCEE   = 15
+integer,parameter       :: REALM_GLB_SCNB   = 16
 
 integer,parameter       :: REALM_FIRST   = REALM_BOND_R0
 integer,parameter       :: REALM_LAST    = REALM_GLB_SCNB

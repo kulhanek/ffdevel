@@ -839,8 +839,7 @@ subroutine ffdev_hessian_dihedrals(top,geo)
                     phi = -phi
         end if
 
-        ! apply offset
-        phi = phi - top%dihedral_types(ic)%o
+        ! regularize
         phi = modulo(phi+DEV_PI,2.0d0*DEV_PI)-DEV_PI
 
         f1 = 0.0d0

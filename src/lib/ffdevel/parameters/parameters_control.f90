@@ -660,8 +660,6 @@ subroutine ffdev_parameters_ctrl_setprms(fin,exec)
                 read(line,*,err=100,end=100) realm, k2, sti, stj, k3, lvalue
             case(REALM_DIH_V,REALM_DIH_C,REALM_DIH_G)
                 read(line,*,err=100,end=100) realm, k2, sti, stj, stk, stl, k3, pn, lvalue
-            case(REALM_DIH_O)
-                read(line,*,err=100,end=100) realm, k2, sti, stj, stk, stl, k3, lvalue
             case(REALM_DIH_SCEE,REALM_DIH_SCNB)
                 read(line,*,err=100,end=100) realm, k2, sti, stj, stk, stl, k3, lvalue
             case(REALM_IMPR_V,REALM_IMPR_G)
@@ -1638,15 +1636,15 @@ subroutine change_realms(realm,enable,options,nchanged)
 ! ------------------
     else if( is_realm_option(options,'types') ) then
         select case(realmid)
-            case(REALM_BOND_R0,REALM_BOND_K,                        &
-                 REALM_ANGLE_A0,REALM_ANGLE_K,                      &
-                 REALM_DIH_V,REALM_DIH_C,REALM_DIH_G,REALM_DIH_O,   &
-                 REALM_DIH_SCEE,REALM_DIH_SCNB,                     &
+            case(REALM_BOND_R0,REALM_BOND_K,            &
+                 REALM_ANGLE_A0,REALM_ANGLE_K,          &
+                 REALM_DIH_V,REALM_DIH_C,REALM_DIH_G,   &
+                 REALM_DIH_SCEE,REALM_DIH_SCNB,         &
                  REALM_VDW_EPS,REALM_VDW_R0)
                 call change_realm_types(realmid,enable,options,nchanged)
             case default
                 call ffdev_utils_exit(DEV_ERR,1,'Option "types" can be used only with bond_d0, bond_k,' &
-                    // 'angle_a0, angle_k, dih_v, dih_c, dih_g, dih_o, dih_scee, dih_scnb, vdw_eps, and vdw_r0')
+                    // 'angle_a0, angle_k, dih_v, dih_c, dih_g, dih_scee, dih_scnb, vdw_eps, and vdw_r0')
         end select
     else
             call ffdev_utils_exit(DEV_ERR,1,'Unsupported option ('//trim(options)//')')

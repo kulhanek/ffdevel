@@ -117,7 +117,6 @@ CDihedralType::CDihedralType(void)
     at4 = -1;
     scee = 1.2; // default AMBER parameters: 1.2 and 2.0
     scnb = 2.0;
-    o = 0.0;
     nb_processed = false;
     mode = EDM_COS;
     DihCOffset = false;
