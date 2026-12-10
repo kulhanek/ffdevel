@@ -25,6 +25,9 @@ program ffdev_energy_program
     use ffdev_geometry
     use ffdev_energy
     use ffdev_timers
+    use ffdev_solvents_control
+    use ffdev_solvents_dat
+    use prmfile
 
     implicit none
     character(len=MAX_PATH) :: topname      ! input topology name
@@ -33,7 +36,10 @@ program ffdev_energy_program
     type(TOPOLOGY)          :: top
     type(GEOMETRY)          :: geo
     logical                 :: write_pts
+    logical                 :: read_solv
+    character(len=MAX_PATH) :: solvents
     integer                 :: i
+    type(PRMFILE_TYPE)      :: fin
     ! --------------------------------------------------------------------------
 
     call ffdev_utils_header('FF Energy')
@@ -51,12 +57,21 @@ program ffdev_energy_program
     call get_command_argument(2, crdname)
 
     write_pts = .false.
+    read_solv = .false.
 
-    do i=3,command_argument_count()
+    i = 3
+    do while(  i .le. command_argument_count() ) 
         call get_command_argument(i, arg)
+        i = i + 1
         select case(trim(arg))
             case('write')
                 write_pts = .true.
+            case('solvent')
+                read_solv = .true.
+                if( i .le. command_argument_count() ) then
+                    call get_command_argument(i, solvents)
+                end if
+                i = i + 1
             case default
                 call ffdev_utils_exit(DEV_ERR,1,'Unrecognized argument ('//trim(arg)//')')
         end select
@@ -85,6 +100,24 @@ program ffdev_energy_program
 
     ! check coordinates and topology
     call ffdev_geometry_check_z(top,geo)
+
+    if( read_solv ) then
+        call prmfile_init(fin)
+
+        if( .not. prmfile_read(fin,solvents) ) then
+            call ffdev_utils_exit(DEV_ERR,1,'Specified solvent control file cannot be opened!')
+        end if
+
+        call ffdev_solvents_ctrl(fin)
+
+        if( NumOfSolvents .gt. 1) then
+            call ffdev_utils_exit(DEV_ERR,1,'Only one solvent can be specified in the solvent file!')
+        end if
+
+        if( NumOfSolvents .eq. 1 ) then
+            top%solvent_id = 1
+        end if
+    end if
 
     ! finalize topology setup and calculate energy
     call ffdev_topology_finalize_setup(top)

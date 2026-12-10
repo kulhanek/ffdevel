@@ -30,6 +30,7 @@ type SolventType
         procedure           :: init_solvene
         procedure           :: load_solvene
         procedure           :: calc_solvene_energy
+        procedure           :: calc_solvene_gradient
 end type SolventType
 
 ! ------------------------------------------------------------------------------
@@ -107,7 +108,6 @@ subroutine calc_solvene_energy(mysol,top,geo)
     class(SolventType)  :: mysol
     type(TOPOLOGY)      :: top
     type(GEOMETRY)      :: geo
-
     ! --------------------------------------------------------------------------
 
     ! disable unused variable warning
@@ -116,6 +116,28 @@ subroutine calc_solvene_energy(mysol,top,geo)
     ignored_arg__ = same_type_as(geo,geo)
 
 end subroutine calc_solvene_energy
+
+!===============================================================================
+! Subroutine: calc_solvene_gradient
+!===============================================================================
+
+subroutine calc_solvene_gradient(mysol,top,geo)
+
+    use ffdev_topology_dat
+    use ffdev_geometry_dat
+
+    implicit none
+    class(SolventType)  :: mysol
+    type(TOPOLOGY)      :: top
+    type(GEOMETRY)      :: geo
+    ! --------------------------------------------------------------------------
+
+    ! disable unused variable warning
+    ignored_arg__ = same_type_as(mysol,mysol)
+    ignored_arg__ = same_type_as(top,top)
+    ignored_arg__ = same_type_as(geo,geo)
+
+end subroutine calc_solvene_gradient
 
 ! ------------------------------------------------------------------------------
 

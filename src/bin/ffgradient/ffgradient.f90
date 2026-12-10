@@ -26,6 +26,9 @@ program ffdev_gradient_program
     use ffdev_gradient
     use ffdev_gradient_utils
     use ffdev_timers
+    use prmfile
+    use ffdev_solvents_dat
+    use ffdev_solvents_control
 
     implicit none
 
@@ -34,9 +37,12 @@ program ffdev_gradient_program
     character(len=MAX_PATH) :: arg
     type(TOPOLOGY)          :: top
     type(GEOMETRY)          :: geo,ngeo
+    integer                 :: i
     logical                 :: do_test, do_numerical
     logical                 :: write_pts
-    integer                 :: i
+    logical                 :: read_solv
+    character(len=MAX_PATH) :: solvents
+    type(PRMFILE_TYPE)      :: fin
     ! --------------------------------------------------------------------------
 
     call ffdev_utils_header('FF Gradient')
@@ -56,9 +62,12 @@ program ffdev_gradient_program
     do_test = .false.
     do_numerical = .false.
     write_pts = .false.
+    read_solv = .false.
 
-    do i=3,command_argument_count()
+    i = 3
+    do while(  i .le. command_argument_count() ) 
         call get_command_argument(i, arg)
+        i = i + 1
         select case(trim(arg))
             case('test')
                 do_test = .true.
@@ -66,6 +75,12 @@ program ffdev_gradient_program
                 do_numerical = .true.
             case('write')
                 write_pts = .true.
+            case('solvent')
+                read_solv = .true.
+                if( i .le. command_argument_count() ) then
+                    call get_command_argument(i, solvents)
+                end if
+                i = i + 1
             case default
                 call ffdev_utils_exit(DEV_ERR,1,'Unrecognized argument ('//trim(arg)//')')
         end select
@@ -94,6 +109,24 @@ program ffdev_gradient_program
 
     ! check coordinates and topology
     call ffdev_geometry_check_z(top,geo)
+
+    if( read_solv ) then
+        call prmfile_init(fin)
+
+        if( .not. prmfile_read(fin,solvents) ) then
+            call ffdev_utils_exit(DEV_ERR,1,'Specified solvent control file cannot be opened!')
+        end if
+
+        call ffdev_solvents_ctrl(fin)
+
+        if( NumOfSolvents .gt. 1) then
+            call ffdev_utils_exit(DEV_ERR,1,'Only one solvent can be specified in the solvent file!')
+        end if
+
+        if( NumOfSolvents .eq. 1 ) then
+            top%solvent_id = 1
+        end if
+    end if
 
     ! finalize topology and geometry setup
     call ffdev_topology_finalize_setup(top)
@@ -182,7 +215,7 @@ subroutine print_usage()
 
     return
 
-10 format('    ffgradient <stopology> <point> [test] [write] [numerical]')
+10 format('    ffgradient <stopology> <point> [test] [write] [numerical] [solvent <file>]')
 
 end subroutine print_usage
 

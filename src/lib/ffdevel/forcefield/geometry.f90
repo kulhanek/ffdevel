@@ -1159,6 +1159,9 @@ subroutine ffdev_geometry_info_ene(geo)
     write(DEV_OUT,177) geo%bond_ene + geo%angle_ene + geo%dih_ene + geo%impropr_ene
     write(DEV_OUT,178) geo%ele_ene + geo%ele14_ene + &
                        geo%rep_ene + geo%rep14_ene + geo%dis_ene + geo%dis14_ene
+    write(DEV_OUT,10)
+    write(DEV_OUT,410) geo%solel_ene
+    write(DEV_OUT,420) geo%solnp_ene
     write(DEV_OUT,20)
     write(DEV_OUT,180) geo%total_ene
 
@@ -1184,6 +1187,9 @@ subroutine ffdev_geometry_info_ene(geo)
 177 format('Etot-bn    = ',F20.7)
 178 format('Etot-nb    = ',F20.7)
 180 format('Etotal     = ',F20.7)
+
+410 format('Esol-el    = ',F20.7)
+420 format('Esol-np    = ',F20.7)
 
 end subroutine ffdev_geometry_info_ene
 
