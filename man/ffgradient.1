@@ -1,0 +1,63 @@
+.TH FFGRADIENT 1 "" "FFDevel" "User Commands"
+.SH NAME
+ffgradient \- calculate the force-field energy and Cartesian gradient
+.SH SYNOPSIS
+.nh
+.B ffgradient
+.I stopology point
+.RB [ test ]
+.RB [ numerical ]
+.RB [ write ]
+.RB [ solvent " " \fIfile\fP]
+.hy
+.SH DESCRIPTION
+.B ffgradient
+evaluates the force field at the supplied Cartesian coordinates.
+It prints FFDevel and AMBER-style energy summaries and the three
+components of the energy gradient for each atom.
+Energies are in kcal/mol and gradient components are in kcal/(mol angstrom).
+The default calculation uses analytical derivatives.
+.SH OPERANDS
+.TP
+.I stopology
+FFDevel simplified topology file, typically with a
+.B .stop
+extension.
+.TP
+.I point
+XYZ coordinate file in angstroms. The atom count, order, and elements
+must match the topology.
+.SH OPTIONS
+Options are literal words without leading hyphens.
+.TP
+.B test
+Compare the calculated gradient with a numerical gradient obtained by
+central finite differences of the energy. The absolute tolerance is
+0.001 per Cartesian component. Use the default analytical calculation
+to check the analytical derivatives.
+.TP
+.B numerical
+Calculate the gradient by central finite differences of the energy.
+.TP
+.B write
+Overwrite
+.I point
+with an FFDevel point file containing the coordinates, weight, energy,
+and gradient. The write takes place before any requested comparison.
+.TP
+.BI "solvent " file
+Read a solvent control file containing at most one solvent definition.
+If this option is omitted, evaluate the force field in vacuum.
+See
+.BR ffenergy (1)
+for a solvent control file example.
+.SH EXIT STATUS
+Zero on success. A nonzero status indicates an error or failed comparison.
+.SH EXAMPLES
+.nf
+ffgradient molecule.stop molecule.xyz test
+ffgradient molecule.stop molecule.xyz solvent solv.in test
+.fi
+.SH SEE ALSO
+.BR ffenergy (1),
+.BR ffhessian (1)

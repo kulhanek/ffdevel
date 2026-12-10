@@ -164,7 +164,7 @@ subroutine print_usage()
 
     return
 
-10 format('    ffenergy <stopology> <point>  [write]')
+10 format('    ffenergy <stopology> <point> [write] [solvent <file>]')
 
 end subroutine print_usage
 

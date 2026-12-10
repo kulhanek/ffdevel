@@ -1,0 +1,72 @@
+.TH FFHESSIAN 1 "" "FFDevel" "User Commands"
+.SH NAME
+ffhessian \- calculate the force-field Hessian and vibrational frequencies
+.SH SYNOPSIS
+.nh
+.B ffhessian
+.I stopology point
+.RB [ test | test-viaene ]
+.RB [ numerical ]
+.RB [ write ]
+.RB [ solvent " " \fIfile\fP]
+.hy
+.SH DESCRIPTION
+.B ffhessian
+evaluates the energy, Cartesian gradient, and Cartesian Hessian at the
+supplied coordinates and computes vibrational frequencies from the Hessian.
+It prints FFDevel and AMBER-style energy summaries, the gradient,
+the Hessian, and the frequencies.
+The default calculation uses analytical derivatives.
+Energies are in kcal/mol, gradient components are in kcal/(mol angstrom),
+and Hessian elements are in kcal/(mol angstrom squared).
+The program warns when a high gradient may make the frequencies inaccurate.
+.SH OPERANDS
+.TP
+.I stopology
+FFDevel simplified topology file, typically with a
+.B .stop
+extension.
+.TP
+.I point
+XYZ coordinate file in angstroms. The atom count, order, and elements
+must match the topology.
+.SH OPTIONS
+Options are literal words without leading hyphens.
+.TP
+.B test
+Compare the calculated gradient with a separate analytical gradient
+calculation and compare the calculated Hessian with central finite
+differences of analytical gradients. The absolute tolerance is 0.001
+per gradient component or Hessian element.
+.TP
+.B test-viaene
+Perform the same checks as
+.BR test ,
+using finite differences of energies for the numerical Hessian.
+.TP
+.B numerical
+Calculate the Hessian by central finite differences of analytical gradients.
+Use the default analytical Hessian when testing analytical second derivatives.
+.TP
+.B write
+Overwrite
+.I point
+with an FFDevel point file containing the coordinates, weight, energy,
+gradient, and Hessian. The write takes place before any requested comparison.
+.TP
+.BI "solvent " file
+Read a solvent control file containing at most one solvent definition.
+If this option is omitted, evaluate the force field in vacuum.
+See
+.BR ffenergy (1)
+for a solvent control file example.
+.SH EXIT STATUS
+Zero on success. A nonzero status indicates an error or failed comparison.
+.SH EXAMPLES
+.nf
+ffhessian molecule.stop molecule.xyz test
+ffhessian molecule.stop molecule.xyz solvent solv.in test-viaene
+.fi
+.SH SEE ALSO
+.BR ffenergy (1),
+.BR ffgradient (1)

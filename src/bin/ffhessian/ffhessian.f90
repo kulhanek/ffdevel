@@ -287,7 +287,7 @@ subroutine print_usage()
 
     return
 
-10 format('    ffhessian <stopology> <point> [test] [write] [numerical]')
+10 format('    ffhessian <stopology> <point> [test] [write] [numerical] [solvent <file>]')
 
 end subroutine print_usage
 
