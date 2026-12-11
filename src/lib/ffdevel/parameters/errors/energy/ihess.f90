@@ -26,15 +26,13 @@ use ffdev_errors_dat
 type, extends(ErrorFceType) :: TypeEFTIHess
 
     integer         :: Realm                ! BOND_K or ANGLE_K
-    logical         :: ExcludeDihedrals
-    logical         :: ExcludeImpropers
-    logical         :: ExcludeNB
 
     contains
         ! executive methods
         procedure   :: init_errfce              => ffdev_err_ihess_init
         procedure   :: load_errfce              => ffdev_err_ihess_ctrl
         procedure   :: set_title_errfce         => ffdev_err_ihess_set_title
+        procedure   :: setup_domains_errfce     => ffdev_err_ihess_setup_domains_errfce
         procedure   :: calc_errfce              => ffdev_err_ihess_error
         procedure   :: print_pts_summary_errfce => ffdev_err_ihess_summary
 end type TypeEFTIHess
@@ -56,9 +54,6 @@ subroutine ffdev_err_ihess_init(err_item)
     call err_item%ErrorFceType%init_errfce()
 
     err_item%Realm            = REALM_BOND_K
-    err_item%ExcludeDihedrals = .true.
-    err_item%ExcludeImpropers = .true.
-    err_item%ExcludeNB        = .true.
 
 end subroutine ffdev_err_ihess_init
 
@@ -92,33 +87,8 @@ subroutine ffdev_err_ihess_ctrl(err_item,fin)
 
     err_item%Realm = ffdev_parameters_get_realmid(realm)
 
-    if( prmfile_get_logical_by_key(fin,'exclude_dihedrals', err_item%ExcludeDihedrals)) then
-        write(DEV_OUT,170) prmfile_onoff(err_item%ExcludeDihedrals)
-    else
-        write(DEV_OUT,175) prmfile_onoff(err_item%ExcludeDihedrals)
-    end if
-    if( prmfile_get_logical_by_key(fin,'exclude_impropers', err_item%ExcludeImpropers)) then
-        write(DEV_OUT,180) prmfile_onoff(err_item%ExcludeImpropers)
-    else
-        write(DEV_OUT,185) prmfile_onoff(err_item%ExcludeImpropers)
-    end if
-    if( prmfile_get_logical_by_key(fin,'exclude_nb', err_item%ExcludeNB)) then
-        write(DEV_OUT,190) prmfile_onoff(err_item%ExcludeNB)
-    else
-        write(DEV_OUT,195) prmfile_onoff(err_item%ExcludeNB)
-    end if
-
 160  format ('Realm (realm)                          = ',a12)
 165  format ('Realm (realm)                          = ',a12,'                  (default)')
-
-170  format ('Exclude dihedrals (exlude_dihedrals)   = ',a12)
-175  format ('Exclude dihedrals (exlude_dihedrals)   = ',a12,'                  (default)')
-
-180  format ('Exclude impropers (exlude_impropers)   = ',a12)
-185  format ('Exclude impropers (exlude_impropers)   = ',a12,'                  (default)')
-
-190  format ('Exclude NB (exlude_nb)                 = ',a12)
-195  format ('Exclude NB (exlude_nb)                 = ',a12,'                  (default)')
 
 end subroutine ffdev_err_ihess_ctrl
 
@@ -146,6 +116,23 @@ subroutine ffdev_err_ihess_set_title(err_item)
 
 end subroutine ffdev_err_ihess_set_title
 
+!===============================================================================
+! Subroutine:  ffdev_err_ihess_setup_domains_errfce
+!===============================================================================
+
+subroutine ffdev_err_ihess_setup_domains_errfce(err_item,opterr)
+
+    implicit none
+    class(TypeEFTIHess)     :: err_item
+    logical                 :: opterr
+    ! --------------------------------------------------------------------------
+
+    errors_calc_ihess = errors_calc_ihess .or. err_item%Enabled
+    if( .not. opterr ) errors_calc_ihess = errors_calc_ihess .or. err_item%PrintSummary
+    errors_calc_hess = errors_calc_hess .or. errors_calc_ihess
+
+end subroutine ffdev_err_ihess_setup_domains_errfce
+
 ! ==============================================================================
 ! subroutine ffdev_err_ihess_error
 ! ==============================================================================
@@ -163,7 +150,7 @@ subroutine ffdev_err_ihess_error(err_item,opterr)
     class(TypeEFTIHess)     :: err_item
     logical                 :: opterr
     ! --------------------------------------------
-    integer             :: s,i,j,bt,at,nihess_b,nihess_a
+    integer             :: s,i,j,nihess_b,nihess_a
     real(DEVDP)         :: k1,k2,ihess_bse,ihess_ase,diff
     ! --------------------------------------------------------------------------
 
@@ -172,13 +159,6 @@ subroutine ffdev_err_ihess_error(err_item,opterr)
         if( opterr ) return
     end if
 
-    ! calculate ihess
-    do s=1,nsets
-        do i=1,sets(s)%ngeos
-            call ffdev_err_ihess_error_geo(err_item,sets(s)%top,sets(s)%geo(i))
-        end do
-    end do
-
     ! calculate error
     select case(err_item%Realm)
         case(REALM_BOND_K)
@@ -186,18 +166,20 @@ subroutine ffdev_err_ihess_error(err_item,opterr)
             ihess_bse = 0.0
 
             do s=1,nsets
-                do i=1,sets(s)%top%nbonds
-                    if( err_item%OnlyFFOpt ) then
-                        if( .not. sets(s)%top%bond_types(sets(s)%top%bonds(i)%bt)%ffoptactive ) cycle
-                    end if
-                    bt = sets(s)%top%bonds(i)%bt
-                    k1 = sets(s)%top%bond_types(bt)%k
-                    do j=1,sets(s)%ngeos
-                        if( .not. sets(s)%geo(j)%trg_hess_loaded ) continue
-                        k2 = sets(s)%geo(j)%trg_ihess_bonds(i)
+                do j=1,sets(s)%ngeos
+                    if( .not. sets(s)%geo(j)%trg_ihess_loaded ) cycle
+
+                    do i=1,sets(s)%top%nbonds
+                        if( err_item%OnlyFFOpt ) then
+                            if( .not. sets(s)%top%bond_types(sets(s)%top%bonds(i)%bt)%ffoptactive ) cycle
+                        end if
+                        k1 = sets(s)%geo(j)%trg_ihess_bonds(i)
+                        k2 = sets(s)%geo(j)%ihess_bonds(i)
+
                         diff = k2 - k1
                         ihess_bse = ihess_bse + diff**2
                         nihess_b = nihess_b + 1
+
                     end do
                 end do
             end do
@@ -210,18 +192,19 @@ subroutine ffdev_err_ihess_error(err_item,opterr)
             ihess_ase = 0.0
 
             do s=1,nsets
-                do i=1,sets(s)%top%nangles
-                    if( err_item%OnlyFFOpt ) then
-                        if( .not. sets(s)%top%angle_types(sets(s)%top%angles(i)%at)%ffoptactive ) cycle
-                    end if
-                    at = sets(s)%top%angles(i)%at
-                    k1 = sets(s)%top%angle_types(at)%k
-                    do j=1,sets(s)%ngeos
-                        if( .not. sets(s)%geo(j)%trg_hess_loaded ) continue
-                        k2 = sets(s)%geo(j)%trg_ihess_angles(i)
+                do j=1,sets(s)%ngeos
+                    if( .not. sets(s)%geo(j)%trg_ihess_loaded ) cycle
+                    do i=1,sets(s)%top%nangles
+                        if( err_item%OnlyFFOpt ) then
+                            if( .not. sets(s)%top%angle_types(sets(s)%top%angles(i)%at)%ffoptactive ) cycle
+                        end if
+                        k1 = sets(s)%geo(j)%trg_ihess_angles(i)
+                        k2 = sets(s)%geo(j)%ihess_angles(i)
+
                         diff = k2 - k1
                         ihess_ase = ihess_ase + diff**2
                         nihess_a = nihess_a + 1
+
                     end do
                 end do
             end do
@@ -234,70 +217,6 @@ subroutine ffdev_err_ihess_error(err_item,opterr)
     end select
 
 end subroutine ffdev_err_ihess_error
-
-! ==============================================================================
-! subroutine ffdev_err_ihess_error_geo
-! ==============================================================================
-
-subroutine ffdev_err_ihess_error_geo(err_item,top,geo)
-
-    use ffdev_topology
-    use ffdev_geometry
-    use ffdev_geometry_utils
-    use ffdev_gradient_utils
-    use ffdev_hessian
-    use ffdev_hessian_utils
-    use ffdev_utils
-    use ffdev_nbmode_LJ
-
-    implicit none
-    class(TypeEFTIHess) :: err_item
-    type(TOPOLOGY)      :: top
-    type(GEOMETRY)      :: geo
-    ! --------------------------------------------
-    type(GEOMETRY)      :: geo_backup
-    ! -----------------------------------------------------------------------------
-
-    if( .not. geo%trg_hess_loaded ) return
-
-    if( .not. associated(geo%trg_ihess) ) then
-        call ffdev_hessian_allocate_trg_ihess(top,geo)
-    end if
-
-    if( err_item%ExcludeDihedrals .or. err_item%ExcludeImpropers .or. err_item%ExcludeNB ) then
-        call ffdev_geometry_init(geo_backup)
-        call ffdev_geometry_allocate(geo_backup,geo%natoms)
-        ! copy target coordinates
-        geo_backup%crd = geo%trg_crd
-        call ffdev_gradient_allocate(geo_backup)
-        geo_backup%grd = 0.0d0
-        call ffdev_hessian_allocate(geo_backup)
-        geo_backup%hess = 0.0d0
-    end if
-
-    if( err_item%ExcludeDihedrals ) then
-        call ffdev_hessian_dihedrals(top,geo_backup)
-    end if
-
-    if( err_item%ExcludeImpropers ) then
-        call ffdev_hessian_impropers(top,geo_backup)
-    end if
-
-    if( err_item%ExcludeNB ) then
-        call ffdev_hessian_nb_lj(top,geo_backup)
-    end if
-
-    if( err_item%ExcludeDihedrals .or. err_item%ExcludeImpropers .or. err_item%ExcludeNB ) then
-        geo%trg_ihess = geo%trg_hess - geo_backup%hess
-        call ffdev_geometry_destroy(geo_backup)
-    else
-        geo%trg_ihess = geo%trg_hess
-    end if
-
-    ! calculate ihess
-    call ffdev_hessian_calc_trg_ihess(top,geo)
-
-end subroutine ffdev_err_ihess_error_geo
 
 ! ==============================================================================
 ! subroutine ffdev_err_ihess_summary
@@ -319,19 +238,22 @@ subroutine ffdev_err_ihess_summary(err_item,top,geo,printsum)
     logical             :: printsum
     ! --------------------------------------------------------------------------
 
-    if( .not. err_item%PrintSummary ) return
-
-    if( printsum .eqv. .false. ) then
-        printsum = (top%nbonds .gt. 0) .or. (top%nangles .le. 0)
+    if( .not. err_item%PrintSummary .or. .not. geo%trg_ihess_loaded ) then
+        printsum = .false.
         return
     end if
 
-    ! print results
     select case(err_item%Realm)
         case(REALM_BOND_K)
-            call ffdev_hessian_print_trg_ihess_bonds(top,geo,err_item%OnlyFFOpt)
+            if( printsum .and. top%nbonds > 0 ) then
+                call ffdev_hessian_print_trg_ihess_bonds(top,geo,err_item%OnlyFFOpt)
+            end if
+            printsum = top%nbonds > 0
         case(REALM_ANGLE_K)
-            call ffdev_hessian_print_trg_ihess_angles(top,geo,err_item%OnlyFFOpt)
+            if( printsum .and. top%nangles > 0 ) then
+                call ffdev_hessian_print_trg_ihess_angles(top,geo,err_item%OnlyFFOpt)
+            end if
+            printsum = top%nangles > 0
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Unsupported realm in ffdev_err_ihess_summary!')
     end select

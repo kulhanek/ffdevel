@@ -46,90 +46,14 @@ subroutine ffdev_jacobian_calc_all(top,crd,jac)
     idx = idx + top%nbonds
     call ffdev_jacobian_angles(top,crd,idx,jac)
 
+    idx = idx + top%nangles
+    call ffdev_jacobian_dihedrals(top,crd,idx,jac)
+
 end subroutine ffdev_jacobian_calc_all
 
 ! ==============================================================================
-! subroutine ffdev_jacobian_inverse(jac,ijac,fac)
+! subroutine ffdev_jacobian_inverse(jac,ijac)
 ! ==============================================================================
-
-! OLD
-!subroutine ffdev_jacobian_inverse(jac,ijac)
-!
-!    use ffdev_topology_dat
-!    use ffdev_utils
-!
-!    implicit none
-!    real(DEVDP)     :: jac(:,:)
-!    real(DEVDP)     :: ijac(:,:)
-!    ! --------------------------------------------
-!    integer                 :: i, m, n, k, alloc_stat, info, lwork
-!    real(DEVDP),allocatable :: u(:,:), vt(:,:), sig(:), sig_plus(:,:)
-!    real(DEVDP),allocatable :: temp_mat(:,:), work(:)
-!    integer,allocatable     :: iwork(:)
-!    real(DEVDP)             :: fac
-!    ! --------------------------------------------------------------------------
-!
-!    fac = 1d-3  ! FIXME - need to be tunable
-!
-!    m = size(jac,1)
-!    n = size(jac,2)
-!    k = min(m,n)
-!
-!    allocate(u(m,m),vt(n,n),sig(k),sig_plus(n,m),iwork(8*k),work(1),temp_mat(n,m), &
-!             stat = alloc_stat)
-!    if( alloc_stat .ne. 0) then
-!       call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate arrays I in ffdev_jacobian_inverse!')
-!    end if
-!
-!    u(:,:)          = 0.0d0
-!    vt(:,:)         = 0.0d0
-!    sig(:)          = 0.0d0
-!    sig_plus(:,:)   = 0.0d0
-!    work(:)         = 0.0d0
-!
-!    ! work size query
-!    lwork = -1
-!    call dgesdd('A', m, n, jac(1,1), m, sig(1), u(1,1), m, vt(1,1), n, work(1), &
-!                lwork, iwork(1), info)
-!
-!    if( info .ne. 0) then
-!       call ffdev_utils_exit(DEV_ERR,1,'Unable to get size of working array in ffdev_jacobian_inverse!')
-!    end if
-!
-!    ! reinit working array
-!    lwork = int(work(1))
-!    deallocate(work)
-!    allocate(work(lwork), stat = alloc_stat)
-!
-!    if( alloc_stat .ne. 0) then
-!       call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate arrays II in ffdev_jacobian_inverse!')
-!    end if
-!
-!    ! do SVD
-!    call dgesdd('A', m, n, jac(1,1), m, sig(1), u(1,1), m, vt(1,1), n, work(1), &
-!                lwork, iwork(1), info)
-!
-!    if( info .ne. 0) then
-!       call ffdev_utils_exit(DEV_ERR,1,'SVD failed in ffdev_jacobian_inverse!')
-!    end if
-!
-!    ! set singular values that are too small to zero
-!    do i = 1, k
-!       if( sig(i) > fac*maxval(sig) ) then
-!          sig_plus(i,i) = 1.0d0/sig(i)
-!       else
-!          sig_plus(i,i) = 0.0d0
-!       end if
-!    end do
-!
-!    ! build pseudoinverse: V*sig_plus*UT
-!    CALL dgemm('N', 'T', n, m, m, 1.0d0, sig_plus, n, u, m, 0.0d0, temp_mat, n)
-!    CALL dgemm('T', 'N', n, m, n, 1.0d0, vt, n, temp_mat, n, 0.0d0, ijac, n)
-!
-!    ! clean data
-!    deallocate(u, vt, sig, iwork, work, sig_plus, temp_mat)
-!
-!end subroutine ffdev_jacobian_inverse
 
 subroutine ffdev_jacobian_inverse(jac, ijac)
 
@@ -154,6 +78,8 @@ subroutine ffdev_jacobian_inverse(jac, ijac)
     if (size(ijac,1) /= n .or. size(ijac,2) /= m) then
        call ffdev_utils_exit(DEV_ERR,1,'ijac has incorrect dimensions in ffdev_jacobian_inverse!')
     end if
+
+    if (k == 0) return
 
     allocate(a(m,n), u(m,m), vt(n,n), sig(k), sig_plus(n,m), temp_mat(n,m), &
              iwork(8*k), work(1), stat=alloc_stat)
@@ -226,23 +152,32 @@ subroutine ffdev_jacobian_get_ihess(ijac,hess,ihess)
     real(DEVDP),allocatable :: temp_mat(:,:)
     ! --------------------------------------------------------------------------
 
-    m = size(hess,2)*3   ! 3n
-    n = size(hess,4)*3   ! 3n
-    k = size(ijac,1)     ! nint
-    l = size(ijac,2)     ! 3n
-    q = size(ihess,1)    ! nint
-    w = size(ihess,2)    ! nint
+    if( size(hess,1) /= 3 .or. size(hess,3) /= 3 ) then
+        call ffdev_utils_exit(DEV_ERR,1,'Expected three Cartesian components in ffdev_jacobian_get_ihess!')
+    end if
 
-    if( m .ne. n ) stop 'ffdev_jacobian_get_ihess 1'
-    if( l .ne. m ) stop 'ffdev_jacobian_get_ihess 2'
-    if( q .ne. w ) stop 'ffdev_jacobian_get_ihess 3'
-    if( k .ne. q ) stop 'ffdev_jacobian_get_ihess 4'
+    m = size(hess,2)*3   ! Cartesian coordinates
+    n = size(hess,4)*3
+    k = size(ijac,1)     ! Internal coordinates
+    l = size(ijac,2)
+    q = size(ihess,1)
+    w = size(ihess,2)
+
+    if( m /= n .or. l /= m .or. q /= k .or. w /= k ) then
+        call ffdev_utils_exit(DEV_ERR,1,'Incompatible matrix dimensions in ffdev_jacobian_get_ihess!')
+    end if
+    if( m == 0 .or. k == 0 ) then
+        ihess(:,:) = 0.0d0
+        return
+    end if
 
     allocate(temp_mat(m,k), stat = alloc_stat)
     if( alloc_stat .ne. 0) then
        call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate arrays I in ffdev_jacobian_get_ihess!')
     end if
 
+    ! Project the Cartesian Hessian as ijac * H * transpose(ijac).
+    ! This is the internal-coordinate Hessian at a stationary geometry.
     CALL dgemm('N', 'T', m, k, n, 1.0d0, hess, m, ijac, k, 0.0d0, temp_mat, m)
     CALL dgemm('N', 'N', k, k, m, 1.0d0, ijac, k, temp_mat, m, 0.0d0, ihess, k)
 
@@ -299,6 +234,7 @@ end subroutine ffdev_jacobian_bonds
 subroutine ffdev_jacobian_angles(top,crd,idx,jac)
 
     use ffdev_topology_dat
+    use ffdev_utils, only: vcross
 
     implicit none
     type(TOPOLOGY)  :: top
@@ -307,78 +243,100 @@ subroutine ffdev_jacobian_angles(top,crd,idx,jac)
     real(DEVDP)     :: jac(:,:)
     ! --------------------------------------------
     integer         :: ia,i,j,k
-    real(DEVDP)     :: scp,f1,bji2inv,bjk2inv,bjiinv,bjkinv
-    real(DEVDP)     :: rji(3),rjk(3),di(3),dk(3)
+    real(DEVDP)     :: bji,bjk,bnormal
+    real(DEVDP)     :: rji(3),rjk(3),normal(3),di(3),dk(3)
     ! --------------------------------------------------------------------------
 
     do ia=1,top%nangles
 
-        i  = top%angles(ia)%ai
-        j  = top%angles(ia)%aj
-        k  = top%angles(ia)%ak
+        i = top%angles(ia)%ai
+        j = top%angles(ia)%aj
+        k = top%angles(ia)%ak
 
-        ! calculate rji and rjk
-        rji(:) = crd(:,i) - crd(:,j)
-        rjk(:) = crd(:,k) - crd(:,j)
+        rji = crd(:,i) - crd(:,j)
+        rjk = crd(:,k) - crd(:,j)
+        bji = norm2(rji)
+        bjk = norm2(rjk)
+        normal = vcross(rji,rjk)
+        bnormal = norm2(normal)
 
-        ! calculate bjiinv and bjkinv and their squares
-        bji2inv = 1.0d0/(rji(1)**2 + rji(2)**2 + rji(3)**2 )
-        bjk2inv = 1.0d0/(rjk(1)**2 + rjk(2)**2 + rjk(3)**2 )
-        bjiinv = sqrt(bji2inv)
-        bjkinv = sqrt(bjk2inv)
-
-        ! calculate scp
-        scp = ( rji(1)*rjk(1) + rji(2)*rjk(2) + rji(3)*rjk(3) )
-        scp = scp * bjiinv*bjkinv
-
-! OLD
-!        if ( scp .gt.  1.0d0 ) then
-!            scp =  1.0d0
-!        else if ( scp .lt. -1.0d0 ) then
-!            scp = -1.0d0
-!        end if
-!        angv = acos(scp)
-!
-!        ! gradient
-!        f1 = sin ( angv )
-!        if ( abs(f1) .lt. 1.0d-3 ) then
-!            ! sin(0.1 deg) = 1.7e-3
-!            ! this is set for angles close to 0 deg or 180 deg by 0.1 deg
-!            ! the aim is to avoid division be zero
-!            f1 = -1.0d3
-!        else
-!            f1 = -1.0d0 / f1
-!        end if
-
-! NEW
-        scp = max(-1.0d0,min(1.0d0,scp))
-
-        f1 = sqrt(max(0.0d0,1.0d0-scp*scp))
-        if( f1 .lt. 2.0d-3 ) then
-            ! sin(ang) close to zero: angle close to 0 or 180 deg
-            f1 = -1.0d3
-        else
-            f1 = -1.0d0 / f1
+        ! The unsigned angle has no unique derivative at a collinear geometry.
+        di = 0.0d0
+        dk = 0.0d0
+        if( bnormal > 0.0d0 ) then
+            normal = normal / bnormal
+            di = vcross(rji/bji,normal) / bji
+            dk = vcross(normal,rjk/bjk) / bjk
         end if
 
-        di(:) = f1 * ( rjk(:)*bjiinv*bjkinv - scp*rji(:)*bji2inv )
-        dk(:) = f1 * ( rji(:)*bjiinv*bjkinv - scp*rjk(:)*bjk2inv )
-
-        jac(i*3-2,idx+ia) = + di(1)
-        jac(i*3-1,idx+ia) = + di(2)
-        jac(i*3-0,idx+ia) = + di(3)
-
-        jac(j*3-2,idx+ia) = - ( di(1) + dk(1) )
-        jac(j*3-1,idx+ia) = - ( di(2) + dk(2) )
-        jac(j*3-0,idx+ia) = - ( di(3) + dk(3) )
-
-        jac(k*3-2,idx+ia) = + dk(1)
-        jac(k*3-1,idx+ia) = + dk(2)
-        jac(k*3-0,idx+ia) = + dk(3)
+        jac(i*3-2:i*3,idx+ia) = di
+        jac(j*3-2:j*3,idx+ia) = -di - dk
+        jac(k*3-2:k*3,idx+ia) = dk
 
     end do
 
 end subroutine ffdev_jacobian_angles
+
+! ==============================================================================
+! subroutine ffdev_jacobian_dihedrals
+! ==============================================================================
+
+subroutine ffdev_jacobian_dihedrals(top,crd,idx,jac)
+
+    use ffdev_topology_dat
+    use ffdev_utils, only: vcross
+
+    implicit none
+    type(TOPOLOGY)  :: top
+    real(DEVDP)     :: crd(:,:)
+    integer         :: idx
+    real(DEVDP)     :: jac(:,:)
+    ! --------------------------------------------
+    integer         :: ip,i,j,k,l
+    real(DEVDP)     :: gnorm,anorm,bnorm,fg,hg
+    real(DEVDP)     :: f(3),g(3),h(3),a(3),b(3)
+    real(DEVDP)     :: di(3),dj(3),dk(3),dl(3)
+    ! --------------------------------------------------------------------------
+
+    do ip=1,top%ndihedrals
+
+        i = top%dihedrals(ip)%ai
+        j = top%dihedrals(ip)%aj
+        k = top%dihedrals(ip)%ak
+        l = top%dihedrals(ip)%al
+
+        f = crd(:,i) - crd(:,j)
+        g = crd(:,j) - crd(:,k)
+        h = crd(:,l) - crd(:,k)
+        gnorm = norm2(g)
+
+        a = vcross(f,g)
+        b = vcross(h,g)
+        anorm = norm2(a)
+        bnorm = norm2(b)
+        ! A torsion is undefined if either plane collapses. Give it a zero column.
+        if( anorm == 0.0d0 .or. bnorm == 0.0d0 ) then
+            jac(:,idx+ip) = 0.0d0
+            cycle
+        end if
+
+        ! Derivatives of the signed torsion in ffdev_gradient_dihedrals.
+        di = -(a/anorm) * (gnorm/anorm)
+        dl =  (b/bnorm) * (gnorm/bnorm)
+        g = g / gnorm
+        fg = dot_product(f,g) / gnorm
+        hg = dot_product(h,g) / gnorm
+        dj = -(1.0d0 + fg)*di - hg*dl
+        dk = fg*di + (hg - 1.0d0)*dl
+
+        jac(i*3-2:i*3,idx+ip) = di
+        jac(j*3-2:j*3,idx+ip) = dj
+        jac(k*3-2:k*3,idx+ip) = dk
+        jac(l*3-2:l*3,idx+ip) = dl
+
+    end do
+
+end subroutine ffdev_jacobian_dihedrals
 
 ! ------------------------------------------------------------------------------
 

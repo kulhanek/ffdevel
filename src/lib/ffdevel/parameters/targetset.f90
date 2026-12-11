@@ -48,6 +48,7 @@ subroutine ffdev_targetset_init_pts
             ! allocate hessian as needed
             if( sets(i)%geo(j)%trg_hess_loaded ) then
                 call ffdev_hessian_allocate(sets(i)%geo(j))
+                call ffdev_hessian_allocate_trg_ihess(sets(i)%top,sets(i)%geo(j))
             end if
         end do
     end do
@@ -166,6 +167,13 @@ subroutine ffdev_targetset_calc_all
                     ! calculate hessian
                     !$omp task
                     call ffdev_hessian_num_all(sets(i)%top,sets(i)%geo(j))
+                    if( errors_calc_ihess .and. sets(i)%top%nbonds + sets(i)%top%nangles > 0 ) then
+                        if( .not. sets(i)%geo(j)%trg_ihess_loaded ) then
+                            call ffdev_hessian_calc_trg_ihess(sets(i)%top,sets(i)%geo(j))
+                            sets(i)%geo(j)%trg_ihess_loaded = .true.
+                        end if
+                        call ffdev_hessian_calc_ihess(sets(i)%top,sets(i)%geo(j))
+                    end if
                     !$omp end task
                 ! for zerograd error we do not need trg_grd_loaded
                 ! else if( sets(i)%geo(j)%trg_grd_loaded .and. errors_calc_grad ) then
@@ -189,6 +197,13 @@ subroutine ffdev_targetset_calc_all
                 if( sets(i)%geo(j)%trg_hess_loaded .and. errors_calc_hess ) then
                     ! calculate hessian
                     call ffdev_hessian_num_all(sets(i)%top,sets(i)%geo(j))
+                    if( errors_calc_ihess .and. sets(i)%top%nbonds + sets(i)%top%nangles > 0 ) then
+                        if( .not. sets(i)%geo(j)%trg_ihess_loaded ) then
+                            call ffdev_hessian_calc_trg_ihess(sets(i)%top,sets(i)%geo(j))
+                            sets(i)%geo(j)%trg_ihess_loaded = .true.
+                        end if
+                        call ffdev_hessian_calc_ihess(sets(i)%top,sets(i)%geo(j))
+                    end if
                 ! for zerograd error we do not need trg_grd_loaded
                 ! else if( sets(i)%geo(j)%trg_grd_loaded .and. errors_calc_grad ) then
                 else if( errors_calc_grad ) then

@@ -88,6 +88,7 @@ integer, parameter      :: SMMLOG_BEST          = 4
 logical                 :: errors_calc_ene      = .false.
 logical                 :: errors_calc_grad     = .false.
 logical                 :: errors_calc_hess     = .false.
+logical                 :: errors_calc_ihess    = .false.
 
 contains
 !===============================================================================

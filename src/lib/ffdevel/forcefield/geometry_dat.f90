@@ -63,6 +63,9 @@ type GEOMETRY
     real(DEVDP),pointer     :: hess(:,:,:,:)    ! hessian (3,natoms,3,natoms) or normal modes
     real(DEVDP),pointer     :: nmodes(:,:,:,:)  ! normal modes (3,natoms,3,natoms)
     real(DEVDP),pointer     :: freq(:)          ! frequencies of normal vibrations (3*natoms)
+    real(DEVDP),pointer     :: ihess_bonds(:)   ! hessian in internal coordinates - bonds
+    real(DEVDP),pointer     :: ihess_angles(:)  ! hessian in internal coordinates - angles
+
 ! target data
     logical                 :: trg_crd_optimized    ! indicates that the geometry was MM optimized
     logical                 :: trg_crd_optfailed    ! indicates that the geometry optimization failed
@@ -70,13 +73,13 @@ type GEOMETRY
     logical                 :: trg_crd_loaded
     logical                 :: trg_grd_loaded
     logical                 :: trg_hess_loaded
+    logical                 :: trg_ihess_loaded
     logical                 :: trg_freq_loaded
     logical                 :: trg_esp_loaded
     real(DEVDP)             :: trg_energy           ! target energy
     real(DEVDP),pointer     :: trg_crd(:,:)         ! target geometry (3,natoms)
     real(DEVDP),pointer     :: trg_grd(:,:)         ! target gradient (3,natoms)
     real(DEVDP),pointer     :: trg_hess(:,:,:,:)    ! target hessian (3,natoms,3,natoms)
-    real(DEVDP),pointer     :: trg_ihess(:,:,:,:)   ! target hessian for ihess (3,natoms,3,natoms)
     real(DEVDP),pointer     :: trg_ihess_bonds(:)   ! target hessian in internal coordinates - bonds
     real(DEVDP),pointer     :: trg_ihess_angles(:)  ! target hessian in internal coordinates - angles
     real(DEVDP),pointer     :: trg_nmodes(:,:,:,:)  ! target normal modes (3,natoms,3,natoms)

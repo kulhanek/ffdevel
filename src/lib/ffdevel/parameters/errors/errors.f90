@@ -40,6 +40,7 @@ subroutine ffdev_errors_init()
     errors_calc_ene     = .false.
     errors_calc_grad    = .false.
     errors_calc_hess    = .false.
+    errors_calc_ihess   = .false.
 
     ! init all error
     do i=1,NumOfErrorFces
@@ -67,6 +68,7 @@ subroutine ffdev_errors_error_setup_domains(opterr)
     errors_calc_ene     = .false.
     errors_calc_grad    = .false.
     errors_calc_hess    = .false.
+    errors_calc_ihess   = .false.
 
     ! setup domains
     do i=1,NumOfErrorFces

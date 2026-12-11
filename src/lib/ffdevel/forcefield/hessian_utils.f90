@@ -68,12 +68,6 @@ subroutine ffdev_hessian_allocate_trg_ihess(top,geo)
     integer         :: alloc_stat
     ! --------------------------------------------------------------------------
 
-    allocate(geo%trg_ihess(3,top%natoms,3,top%natoms), stat = alloc_stat)
-    if( alloc_stat .ne. 0 ) then
-        call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate array trg_ihess for hessian!')
-    end if
-    geo%trg_ihess = 0.0d0
-
     if( top%nbonds .gt. 0 ) then
         allocate(geo%trg_ihess_bonds(top%nbonds), stat = alloc_stat)
         if( alloc_stat .ne. 0 ) then
@@ -82,7 +76,7 @@ subroutine ffdev_hessian_allocate_trg_ihess(top,geo)
         geo%trg_ihess_bonds = 0.0d0
     end if
 
-    if( top%nbonds .gt. 0 ) then
+    if( top%nangles .gt. 0 ) then
         allocate(geo%trg_ihess_angles(top%nangles), stat = alloc_stat)
         if( alloc_stat .ne. 0 ) then
             call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate array trg_ihess_angles for hessian!')
@@ -411,10 +405,11 @@ subroutine ffdev_hessian_calc_trg_ihess(top,geo)
     end if
 
     m = top%natoms * 3
-    n = top%nbonds + top%nangles
+    n = top%nbonds + top%nangles + top%ndihedrals
 
     if( n .le. 0 ) then
-        call ffdev_utils_exit(DEV_ERR,1,'Number of bonds plus angles has to be greater than zero for ffdev_hessian_calc_trg_ihess!')
+        call ffdev_utils_exit(DEV_ERR,1, &
+             'Number of bonds+angles+dihedrals has to be greater than zero for ffdev_hessian_calc_trg_ihess!')
     end if
 
     ! DEBUG: write(*,*) 'm = ', m, ', n = ', n
@@ -438,7 +433,7 @@ subroutine ffdev_hessian_calc_trg_ihess(top,geo)
     ! calculate jacobian
     call ffdev_jacobian_calc_all(top,geo%trg_crd,jac)
     call ffdev_jacobian_inverse(jac,ijac)
-    call ffdev_jacobian_get_ihess(ijac,geo%trg_ihess,ihess)
+    call ffdev_jacobian_get_ihess(ijac,geo%trg_hess,ihess)
 
     ! copy results to geo%trg_ihess_bonds and geo%trg_ihess_angles, only diagonal items
     do i=1,top%nbonds
@@ -454,6 +449,81 @@ subroutine ffdev_hessian_calc_trg_ihess(top,geo)
     deallocate(ijac,jac,ihess)
 
 end subroutine ffdev_hessian_calc_trg_ihess
+
+! ==============================================================================
+! subroutine ffdev_hessian_calc_ihess
+! ==============================================================================
+
+subroutine ffdev_hessian_calc_ihess(top,geo)
+
+    use ffdev_geometry
+    use ffdev_utils
+    use ffdev_topology
+    use ffdev_jacobian
+
+    implicit none
+    type(TOPOLOGY)          :: top
+    type(GEOMETRY)          :: geo
+    ! --------------------------------------------
+    integer                 :: alloc_stat, n, i, m
+    real(DEVDP),allocatable :: jac(:,:), ijac(:,:), ihess(:,:)
+    ! --------------------------------------------------------------------------
+
+    if( geo%natoms .le. 0 ) then
+        call ffdev_utils_exit(DEV_ERR,1,'Number of atoms has to be greater than zero for ffdev_hessian_calc_ihess!')
+    end if
+
+    m = top%natoms * 3
+    n = top%nbonds + top%nangles + top%ndihedrals
+
+    if( n .le. 0 ) then
+        call ffdev_utils_exit(DEV_ERR,1, &
+             'Number of bonds+angles+dihedrals has to be greater than zero for ffdev_hessian_calc_ihess!')
+    end if
+
+    ! DEBUG: write(*,*) 'm = ', m, ', n = ', n
+
+    allocate(ihess(n,n), jac(m,n), ijac(n,m) , stat = alloc_stat)
+    if( alloc_stat .ne. 0 ) then
+        call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate array for ffdev_hessian_calc_ihess!')
+    end if
+
+    if( top%nbonds > 0 .and. .not. associated(geo%ihess_bonds) ) then
+        allocate(geo%ihess_bonds(top%nbonds), stat = alloc_stat)
+        if( alloc_stat /= 0 ) then
+            call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate array ihess_bonds for hessian!')
+        end if
+    end if
+    if( top%nangles > 0 .and. .not. associated(geo%ihess_angles) ) then
+        allocate(geo%ihess_angles(top%nangles), stat = alloc_stat)
+        if( alloc_stat /= 0 ) then
+            call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate array ihess_angles for hessian!')
+        end if
+    end if
+
+    ihess(:,:) = 0.0d0
+    jac(:,:) = 0.0d0
+    ijac(:,:) = 0.0d0
+
+    ! calculate jacobian
+    call ffdev_jacobian_calc_all(top,geo%crd,jac)
+    call ffdev_jacobian_inverse(jac,ijac)
+    call ffdev_jacobian_get_ihess(ijac,geo%hess,ihess)
+
+    ! copy results to geo%ihess_bonds and geo%ihess_angles, only diagonal items
+    do i=1,top%nbonds
+        if( associated(geo%ihess_bonds) ) geo%ihess_bonds(i) = ihess(i,i)
+    end do
+    do i=1,top%nangles
+        if( associated(geo%ihess_angles) ) geo%ihess_angles(i) = ihess(i+top%nbonds,i+top%nbonds)
+    end do
+
+  !  write(*,*) ihess
+
+    ! release working arrays
+    deallocate(ijac,jac,ihess)
+
+end subroutine ffdev_hessian_calc_ihess
 
 ! ==============================================================================
 ! subroutine ffdev_hessian_print_trg_ihess_bonds

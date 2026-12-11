@@ -33,39 +33,19 @@ program ffdev_ptsihessian_program
     character(len=MAX_PATH) :: geoname
     character(len=MAX_PATH) :: arg
     type(TOPOLOGY)          :: top
-    type(GEOMETRY)          :: geo,geo_backup
-    logical                 :: exclude_dihedrals,exclude_impropers,exclude_nb
-    integer                 :: i
+    type(GEOMETRY)          :: geo
     ! --------------------------------------------------------------------------
 
     call ffdev_utils_header('Hessian in Internal Coordinates')
 
     ! test number of input arguments
-    if( command_argument_count() .lt. 2 ) then
+    if( command_argument_count() .ne. 2 ) then
         call print_usage()
-        call ffdev_utils_exit(DEV_ERR,1,'Incorrect number of arguments was specified (at least two expected)!')
+        call ffdev_utils_exit(DEV_ERR,1,'Incorrect number of arguments was specified (two expected)!')
     end if
 
     call get_command_argument(1, topname)
     call get_command_argument(2, geoname)
-
-    exclude_dihedrals = .true.
-    exclude_impropers = .true.
-    exclude_nb = .true.
-
-    do i=3,command_argument_count()
-        call get_command_argument(i, arg)
-        select case(trim(arg))
-            case('noexclude_dihedrals')
-                exclude_dihedrals = .false.
-            case('noexclude_impropers')
-                exclude_impropers = .false.
-            case('noexclude_nb')
-                exclude_nb = .false.
-            case default
-                call ffdev_utils_exit(DEV_ERR,1,'Unrecognized argument ('//trim(arg)//')')
-        end select
-    end do
 
     ! paths
     write(DEV_OUT,*)
@@ -149,36 +129,6 @@ program ffdev_ptsihessian_program
     call ffdev_utils_heading(DEV_OUT,'Internal Coordinates - Force Constants', ':')
 
     call ffdev_hessian_allocate_trg_ihess(top,geo)
-
-    if( exclude_dihedrals .or. exclude_impropers .or. exclude_nb ) then
-        call ffdev_geometry_copy(geo_backup,geo)
-        call ffdev_gradient_allocate(geo_backup)
-        geo_backup%grd = 0.0d0
-        call ffdev_hessian_allocate(geo_backup)
-        geo_backup%hess = 0.0d0
-    end if
-
-    if( exclude_dihedrals ) then
-        call ffdev_hessian_dihedrals(top,geo_backup)
-        write(DEV_OUT,'(a)') '> Dihedrals excluded ...'
-    end if
-
-    if( exclude_impropers ) then
-        call ffdev_hessian_impropers(top,geo_backup)
-        write(DEV_OUT,'(a)') '> Impropers excluded ...'
-    end if
-
-    if( exclude_nb ) then
-        call ffdev_hessian_nb_lj(top,geo_backup)
-        write(DEV_OUT,'(a)') '> NB excluded ...'
-    end if
-
-    if( exclude_dihedrals .or. exclude_impropers .or. exclude_nb ) then
-        ! write(*,*) geo_backup%hess
-        geo%trg_ihess = geo%trg_hess - geo_backup%hess
-    else
-        geo%trg_ihess = geo%trg_hess
-    end if
 
     ! calculate ihess
     call ffdev_hessian_calc_trg_ihess(top,geo)

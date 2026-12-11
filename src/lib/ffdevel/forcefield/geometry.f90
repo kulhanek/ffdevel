@@ -65,6 +65,7 @@ subroutine ffdev_geometry_init(geo)
     geo%trg_grd_loaded      = .false.
     geo%trg_hess_loaded     = .false.
     geo%trg_freq_loaded     = .false.
+    geo%trg_ihess_loaded    = .false.
     geo%trg_esp_loaded      = .false.
     geo%trg_crd_optimized   = .false.
     geo%trg_crd_optfailed   = .false.
@@ -83,10 +84,12 @@ subroutine ffdev_geometry_init(geo)
     geo%nmodes      => null()
     geo%freq        => null()
 
+    geo%ihess_bonds     => null()
+    geo%ihess_angles    => null()
+
     geo%trg_crd             => null()
     geo%trg_grd             => null()
     geo%trg_hess            => null()
-    geo%trg_ihess           => null()
     geo%trg_ihess_bonds     => null()
     geo%trg_ihess_angles    => null()
     geo%trg_nmodes          => null()
@@ -127,6 +130,12 @@ subroutine ffdev_geometry_destroy(geo)
     if( associated(geo%freq) ) then
         deallocate(geo%freq)
     end if
+    if( associated(geo%ihess_bonds) ) then
+        deallocate(geo%ihess_bonds)
+    end if
+    if( associated(geo%ihess_angles) ) then
+        deallocate(geo%ihess_angles)
+    end if
 
     if( associated(geo%trg_crd) ) then
         deallocate(geo%trg_crd)
@@ -136,9 +145,6 @@ subroutine ffdev_geometry_destroy(geo)
     end if
     if( associated(geo%trg_hess) ) then
         deallocate(geo%trg_hess)
-    end if
-    if( associated(geo%trg_ihess) ) then
-        deallocate(geo%trg_ihess)
     end if
     if( associated(geo%trg_ihess_bonds) ) then
         deallocate(geo%trg_ihess_bonds)
