@@ -539,8 +539,8 @@ subroutine ffdev_hessian_print_trg_ihess_bonds(top,geo,onlyffopt)
     type(GEOMETRY)  :: geo
     logical         :: onlyffopt
     ! --------------------------------------------
-    integer         :: i,ai,aj,bt
-    real(DEVDP)     :: k1,k2,diff
+    integer         :: i,ai,aj,bt,nreported
+    real(DEVDP)     :: target_k,model_k,diff
     real(DEVDP)     :: serr,lerr,aerr,rmse
     ! --------------------------------------------------------------------------
 
@@ -552,6 +552,7 @@ subroutine ffdev_hessian_print_trg_ihess_bonds(top,geo,onlyffopt)
     write(DEV_OUT,120)
     write(DEV_OUT,130)
 
+    nreported = 0
     serr = 0.0d0
     lerr = 0.0d0
     aerr = 0.0d0
@@ -561,28 +562,30 @@ subroutine ffdev_hessian_print_trg_ihess_bonds(top,geo,onlyffopt)
         ai = top%bonds(i)%ai
         aj = top%bonds(i)%aj
         bt = top%bonds(i)%bt
-        k1 = top%bond_types(bt)%k
-        k2 = geo%trg_ihess_bonds(i)
 
         if( onlyffopt ) then
             if( .not. top%bond_types(bt)%ffoptactive ) cycle
         end if
 
-        diff = k2 - k1
+        target_k = geo%trg_ihess_bonds(i)
+        model_k = geo%ihess_bonds(i)
+        diff = model_k - target_k
+        nreported = nreported + 1
         write(DEV_OUT,140) ai, top%atoms(ai)%name, top%atom_types(top%atoms(ai)%typeid)%name, &
                             top%atoms(ai)%residx, top%atoms(ai)%resname, &
                             aj, top%atoms(aj)%name, top%atom_types(top%atoms(aj)%typeid)%name, &
                             top%atoms(aj)%residx, top%atoms(aj)%resname, &
-                            k1,k2,diff
-        if( (serr .gt. abs(diff)) .or. (i .eq. 1) ) serr = abs(diff)
-        if( (lerr .lt. abs(diff)) .or. (i .eq. 1) ) lerr = abs(diff)
+                            target_k,model_k,diff
+        if( nreported == 1 ) serr = abs(diff)
+        serr = min(serr,abs(diff))
+        lerr = max(lerr,abs(diff))
         aerr = aerr + abs(diff)
         rmse = rmse + diff**2
     end do
 
-    if( top%nbonds .gt. 0 ) then
-        aerr = aerr / real(top%nbonds)
-        rmse = sqrt(rmse / real(top%nbonds))
+    if( nreported > 0 ) then
+        aerr = aerr / nreported
+        rmse = sqrt(rmse / nreported)
     end if
 
     write(DEV_OUT,110)
@@ -593,7 +596,7 @@ subroutine ffdev_hessian_print_trg_ihess_bonds(top,geo,onlyffopt)
 
 100 format('# Individual bonds')
 110 format('# --------------------------- = ----------------------------- -----------------------------')
-120 format('# Indx Name Type  RIdx  RName    Indx  Name Type  RIdx  RName K(top)    K(ihess)  diff(2-1)')
+120 format('# Indx Name Type  RIdx  RName    Indx  Name Type  RIdx  RName K(target) K(model)  diff(2-1)')
 130 format('# ---- ---- ---- ------ ----- = ------ ---- ---- ------ ----- --------- --------- ---------')
 140 format(I6,1X,A4,1X,A4,1X,I6,1X,A5,3X,I6,1X,A4,1X,A4,1X,I6,1X,A5,1X,F9.4,1X,F9.4,1X,F9.4)
 150 format('# Minimum unsigned difference (SUD)  = ',F9.4)
@@ -618,8 +621,8 @@ subroutine ffdev_hessian_print_trg_ihess_angles(top,geo,onlyffopt)
     type(GEOMETRY)  :: geo
     logical         :: onlyffopt
     ! --------------------------------------------
-    integer         :: i,ai,aj,ak,at
-    real(DEVDP)     :: k1,k2,diff
+    integer         :: i,ai,aj,ak,at,nreported
+    real(DEVDP)     :: target_k,model_k,diff
     real(DEVDP)     :: serr,lerr,aerr,rmse
     ! --------------------------------------------------------------------------
 
@@ -631,6 +634,7 @@ subroutine ffdev_hessian_print_trg_ihess_angles(top,geo,onlyffopt)
     write(DEV_OUT,120)
     write(DEV_OUT,130)
 
+    nreported = 0
     serr = 0.0d0
     lerr = 0.0d0
     aerr = 0.0d0
@@ -641,30 +645,32 @@ subroutine ffdev_hessian_print_trg_ihess_angles(top,geo,onlyffopt)
         aj = top%angles(i)%aj
         ak = top%angles(i)%ak
         at = top%angles(i)%at
-        k1 = top%angle_types(at)%k
-        k2 = geo%trg_ihess_angles(i)
 
         if( onlyffopt ) then
             if( .not. top%angle_types(at)%ffoptactive ) cycle
         end if
 
-        diff = k2 - k1
+        target_k = geo%trg_ihess_angles(i)
+        model_k = geo%ihess_angles(i)
+        diff = model_k - target_k
+        nreported = nreported + 1
         write(DEV_OUT,140) ai, top%atoms(ai)%name, top%atom_types(top%atoms(ai)%typeid)%name, &
                             top%atoms(ai)%residx, top%atoms(ai)%resname, &
                             aj, top%atoms(aj)%name, top%atom_types(top%atoms(aj)%typeid)%name, &
                             top%atoms(aj)%residx, top%atoms(aj)%resname, &
                             ak, top%atoms(ak)%name, top%atom_types(top%atoms(ak)%typeid)%name, &
                             top%atoms(ak)%residx, top%atoms(ak)%resname, &
-                            k1,k2,diff
-        if( (serr .gt. abs(diff)) .or. (i .eq. 1) ) serr = abs(diff)
-        if( (lerr .lt. abs(diff)) .or. (i .eq. 1) ) lerr = abs(diff)
+                            target_k,model_k,diff
+        if( nreported == 1 ) serr = abs(diff)
+        serr = min(serr,abs(diff))
+        lerr = max(lerr,abs(diff))
         aerr = aerr + abs(diff)
         rmse = rmse + diff**2
     end do
 
-    if( top%nangles .gt. 0 ) then
-        aerr = aerr / real(top%nangles)
-        rmse = sqrt(rmse / real(top%nangles))
+    if( nreported > 0 ) then
+        aerr = aerr / nreported
+        rmse = sqrt(rmse / nreported)
     end if
 
     write(DEV_OUT,110)
@@ -677,7 +683,7 @@ subroutine ffdev_hessian_print_trg_ihess_angles(top,geo,onlyffopt)
 110 format('# --------------------------- = ----------------------------- =&
            & ----------------------------- -----------------------------')
 120 format('# Indx Name Type  RIdx  RName    Indx  Name Type  RIdx  RName&
-           &    Indx  Name Type  RIdx  RName K(top)    K(ihess)   diff(2-1)')
+           &    Indx  Name Type  RIdx  RName K(target) K(model)   diff(2-1)')
 130 format('# ---- ---- ---- ------ ----- = ------ ---- ---- ------ ----- =&
              & ------ ---- ---- ------ ----- --------- --------- ---------')
 140 format(I6,1X,A4,1X,A4,1X,I6,1X,A5,3X,I6,1X,A4,1X,A4,1X,I6,1X,A5,3X,I6,1X,A4,1X,A4,1X,I6,1X,A5,1X,F9.2,1X,F9.2,1X,F9.2)

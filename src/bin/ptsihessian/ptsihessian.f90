@@ -85,9 +85,8 @@ program ffdev_ptsihessian_program
     write(DEV_OUT,*)
     call ffdev_geometry_print_xyz(geo)
 
+    call ffdev_gradient_allocate(geo)
     if( geo%trg_grd_loaded ) then
-        ! allocate gradient and copy target one to it
-        call ffdev_gradient_allocate(geo)
         geo%grd = geo%trg_grd
 
         write(DEV_OUT,*)
@@ -132,6 +131,9 @@ program ffdev_ptsihessian_program
 
     ! calculate ihess
     call ffdev_hessian_calc_trg_ihess(top,geo)
+
+    call ffdev_hessian_all(top,geo)
+    call ffdev_hessian_calc_ihess(top,geo)
 
     ! print results
     call ffdev_hessian_print_trg_ihess_bonds(top,geo,.false.)
