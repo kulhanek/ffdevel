@@ -81,7 +81,9 @@ program ffdev_mmoptimize
     call ffdev_geoopt_ctrl_minimize(fin)
 
     ! try to load solvent
-    call ffdev_solvents_ctrl(fin)
+    if( prmfile_open_group(fin,'SOLVENTS') ) then
+        call ffdev_solvents_ctrl(fin)
+    end if
 
     ! check if everything was read
     if( prmfile_count_ulines(fin) .ne. 0 ) then

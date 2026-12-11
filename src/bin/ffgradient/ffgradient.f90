@@ -117,7 +117,9 @@ program ffdev_gradient_program
             call ffdev_utils_exit(DEV_ERR,1,'Specified solvent control file cannot be opened!')
         end if
 
-        call ffdev_solvents_ctrl(fin)
+        if( prmfile_open_group(fin,'SOLVENTS') ) then
+            call ffdev_solvents_ctrl(fin)
+        end if
 
         if( NumOfSolvents .gt. 1) then
             call ffdev_utils_exit(DEV_ERR,1,'Only one solvent can be specified in the solvent file!')
