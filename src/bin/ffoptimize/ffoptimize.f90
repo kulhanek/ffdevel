@@ -31,6 +31,7 @@ program ffdev_optimize_program
     use ffdev_errors_dat
     use ffdev_timers
     use ffdev_parallel
+    use ffdev_solvents_control
 
     implicit none
     character(len=MAX_PATH)     :: ctrlname     ! input control file name
@@ -96,6 +97,10 @@ program ffdev_optimize_program
         call ffdev_parameters_ctrl_control(fin)
         call ffdev_parameters_ctrl_files(fin)
         call ffdev_parameters_ctrl_dih2cos(fin)
+    end if
+
+    if( prmfile_open_group(fin,'SOLVENTS') ) then
+        call ffdev_solvents_ctrl(fin)
     end if
 
     ! process target set file --------------------------------------------------

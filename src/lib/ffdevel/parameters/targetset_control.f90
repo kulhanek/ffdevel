@@ -34,12 +34,13 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
     use ffdev_utils
     use ffdev_geometry
     use ffdev_hessian_utils
+    use ffdev_solvents_dat
 
     implicit none
     type(PRMFILE_TYPE)          :: fin
     logical                     :: allow_nopoints
     ! --------------------------------------------
-    character(PRMFILE_MAX_PATH) :: string,topin,key,geoname,sweight,field,wmode
+    character(PRMFILE_MAX_PATH) :: string,topin,key,geoname,sweight,field,wmode,solname
     integer                     :: i,j,k,l,alloc_status,minj,npoints,ai
     logical                     :: data_avail,rst,shift2zero,stream
     real(DEVDP)                 :: minenergy,weight,deftemperature
@@ -129,6 +130,20 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
         call ffdev_topology_init(sets(i)%top)
         call ffdev_topology_load(sets(i)%top,topin)
         call ffdev_topology_info(sets(i)%top)
+
+        ! solvent - optional
+        if( prmfile_get_string_by_key(fin,'solvent', solname) ) then
+            write(DEV_OUT,*)
+            write(DEV_OUT,72) trim(solname)
+
+            sets(i)%top%solvent_id = 0
+            do j=1,NumOfSolvents
+                if( trim(SolventList(j)%Solvent%name) .eq. trim(solname) ) then
+                    sets(i)%top%solvent_id = j
+                    exit
+                end if
+            end do
+        end if
 
         write(DEV_OUT,*)
         sets(i)%isref = .false.
@@ -575,6 +590,8 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
 
  71 format('Set as reference set (isreference)      = ',A12)
  75 format('Set as reference set (isreference)      = ',A12,'                  (default)')
+
+ 72 format('Solvent (solvent)                       = ',A12)
 
  70 format('Reference sets (references)             = ',A)
 
