@@ -336,7 +336,8 @@ subroutine ffdev_err_energy_summary(err_item)
                                + sets(i)%geo(j)%dih_ene + sets(i)%geo(j)%impropr_ene, &
                               sets(i)%geo(j)%ele_ene + sets(i)%geo(j)%ele14_ene  &
                                + sets(i)%geo(j)%rep_ene + sets(i)%geo(j)%rep14_ene  &
-                               + sets(i)%geo(j)%dis_ene + sets(i)%geo(j)%dis14_ene
+                               + sets(i)%geo(j)%dis_ene + sets(i)%geo(j)%dis14_ene, &
+                              sets(i)%geo(j)%solel_ene, sets(i)%geo(j)%solnp_ene
 
             if( Verbosity .ge. DEV_VERBOSITY_FULL ) then
                 call ffdev_geometry_info_ene(sets(i)%geo(j))
@@ -374,11 +375,10 @@ subroutine ffdev_err_energy_summary(err_item)
 45 format('# Final RMSE (all weights)            =  ',F10.3,1X,F10.3,1X,F10.3)
 
 50 format('     Ebonds    Eangles      Etors      Eimps  Edih(t+i)        Eel      E14el    Etotele' &
-          '       Erep     E14rep    Etotrep      Edisp    E14disp   Etotdisp        Ebn        Enb')
+          '       Erep     E14rep    Etotrep      Edisp    E14disp   Etotdisp        Ebn        Enb     Esolel     Esolnp')
 60 format(' ---------- ---------- ---------- ---------- ---------- ---------- ---------- ----------' &
-          ' ---------- ---------- ---------- ---------- ---------- ---------- ---------- ----------')
-70 format(1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3, &
-          1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3,1X,F10.3)
+          ' ---------- ---------- ---------- ---------- ---------- ---------- ---------- ---------- ---------- ----------')
+70 format(18(1X,F10.3))
 
 end subroutine ffdev_err_energy_summary
 

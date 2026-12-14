@@ -235,6 +235,9 @@ subroutine ffdev_targetset_calc_all
                     sets(i)%geo(j)%rep_ene      = sets(i)%geo(j)%rep_ene - sets( sets(i)%refs(k) )%geo(1)%rep_ene
                     sets(i)%geo(j)%dis_ene      = sets(i)%geo(j)%dis_ene - sets( sets(i)%refs(k) )%geo(1)%dis_ene
 
+                    sets(i)%geo(j)%solel_ene    = sets(i)%geo(j)%solel_ene - sets( sets(i)%refs(k) )%geo(1)%solel_ene
+                    sets(i)%geo(j)%solnp_ene    = sets(i)%geo(j)%solnp_ene - sets( sets(i)%refs(k) )%geo(1)%solnp_ene
+
                     sets(i)%geo(j)%total_ene    = sets(i)%geo(j)%total_ene - sets( sets(i)%refs(k) )%geo(1)%total_ene
                 end do
             end do
