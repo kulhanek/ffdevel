@@ -112,7 +112,7 @@ end subroutine ffdev_err_l1reg_set_title
 ! subroutine ffdev_err_l1reg_error
 ! ==============================================================================
 
-subroutine ffdev_err_l1reg_error(err_item,opterr)
+subroutine ffdev_err_l1reg_error(err_item)
 
     use ffdev_targetset
     use ffdev_targetset_dat
@@ -124,15 +124,11 @@ subroutine ffdev_err_l1reg_error(err_item,opterr)
 
     implicit none
     class(TypeEFTL1Reg) :: err_item
-    logical             :: opterr
     ! --------------------------------------------
     integer             :: i, pc
     ! --------------------------------------------------------------------------
 
     err_item%RepValue = 0.0d0
-    if( .not. err_item%Enabled ) then
-        if( opterr ) return
-    end if
 
     pc = 0
     do i=1,nparams

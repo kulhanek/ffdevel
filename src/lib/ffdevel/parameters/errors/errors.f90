@@ -51,15 +51,15 @@ end subroutine ffdev_errors_init
 
 ! ==============================================================================
 ! subroutine ffdev_errors_error_setup_domains
-! opterr - calculate minimum for error optimization
+! opt_only skips properties and penalties needed only for summaries.
 ! ==============================================================================
 
-subroutine ffdev_errors_error_setup_domains(opterr)
+subroutine ffdev_errors_error_setup_domains(opt_only)
 
     use ffdev_errors_dat
 
     implicit none
-    logical         :: opterr
+    logical,intent(in)  :: opt_only
     ! --------------------------------------------
     integer         :: i
     ! --------------------------------------------------------------------------
@@ -72,34 +72,26 @@ subroutine ffdev_errors_error_setup_domains(opterr)
 
     ! setup domains
     do i=1,NumOfErrorFces
-        call ErrorFceList(i)%ErrFce%setup_domains_errfce(opterr)
+        associate(err => ErrorFceList(i)%ErrFce)
+            if( err%is_required(opt_only) ) call err%setup_domains_errfce()
+        end associate
     end do
-
-! FIXME - energy - OK, zerograd - OK, fix the rest of errors
-! to be moved to individual classes
-!    errors_calc_ene  = EnableEnergyError .or. EnableProbeError
-!    errors_calc_grad = EnableZeroGradError
-!
-!    if( .not. opterr ) then
-!        errors_calc_ene  = errors_calc_ene  .or. PrintEnergyErrorSummary .or. PrintProbeErrorSummary
-!        errors_calc_grad = errors_calc_grad .or. PrintZeroGradErrorSummary
-!    end if
 
 end subroutine ffdev_errors_error_setup_domains
 
 ! ==============================================================================
 ! subroutine ffdev_errors_error_only
-! opterr - calculate minimum for error optimization
+! opt_only skips properties and penalties needed only for summaries.
 ! ==============================================================================
 
-subroutine ffdev_errors_error_only(errfcetot,opterr)
+subroutine ffdev_errors_error_only(errfcetot,opt_only)
 
     use ffdev_errors_dat
     use ffdev_timers
 
     implicit none
     real(DEVDP)     :: errfcetot
-    logical         :: opterr
+    logical,intent(in)  :: opt_only
     ! --------------------------------------------
     integer         :: i
     ! --------------------------------------------------------------------------
@@ -110,20 +102,22 @@ subroutine ffdev_errors_error_only(errfcetot,opterr)
 
     ! get individual errors
     do i=1,NumOfErrorFces
-        call ErrorFceList(i)%ErrFce%calc_errfce(opterr)
-        if( ErrorFceList(i)%ErrFce%ScaleFacUsed .eq. 0.0d0 ) then
-            ErrorFceList(i)%ErrFce%ScaleFacUsed = ErrorFceList(i)%ErrFce%ScaleFac
-        end if
-        if( ErrorFceList(i)%ErrFce%ScaleFacUsed .ne. 0.0d0 ) then
-            select case(ErrorFceList(i)%ErrFce%ErrorMode)
+        associate(err => ErrorFceList(i)%ErrFce)
+            err%RepValue = 0.0d0
+            if( .not. err%is_required(opt_only) ) cycle
+            call err%calc_errfce()
+
+            ! Summary-only penalties never contribute to the objective.
+            if( .not. err%Enabled ) cycle
+            if( err%ScaleFacUsed == 0.0d0 ) err%ScaleFacUsed = err%ScaleFac
+            if( err%ScaleFacUsed == 0.0d0 ) cycle
+            select case(err%ErrorMode)
                 case(EM_WE2IS2)
-                    errfcetot = errfcetot &
-                    + ErrorFceList(i)%ErrFce%Weight * ErrorFceList(i)%ErrFce%RepValue**2 / ErrorFceList(i)%ErrFce%ScaleFacUsed**2
+                    errfcetot = errfcetot + err%Weight * err%RepValue**2 / err%ScaleFacUsed**2
                 case(EM_WEIS)
-                    errfcetot = errfcetot &
-                    + ErrorFceList(i)%ErrFce%Weight * ErrorFceList(i)%ErrFce%RepValue / ErrorFceList(i)%ErrFce%ScaleFacUsed
+                    errfcetot = errfcetot + err%Weight * err%RepValue / err%ScaleFacUsed
             end select
-        end if
+        end associate
     end do
 
     call ffdev_timers_stop_timer(FFDEV_ERRORS_TIMER)

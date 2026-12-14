@@ -30,6 +30,7 @@ type, extends(ErrorFceType) :: TypeEFTMUE
     contains
         ! executive methods
         procedure   :: set_title_errfce         => ffdev_err_mue_set_title
+        procedure   :: setup_domains_errfce     => ffdev_err_mue_setup_domains_errfce
         procedure   :: calc_errfce              => ffdev_err_mue_error
 end type TypeEFTMUE
 
@@ -50,10 +51,22 @@ subroutine ffdev_err_mue_set_title(err_item)
 end subroutine ffdev_err_mue_set_title
 
 ! ==============================================================================
+
+subroutine ffdev_err_mue_setup_domains_errfce(err_item)
+
+    implicit none
+    class(TypeEFTMUE) :: err_item
+
+    ignored_arg__ = same_type_as(err_item,err_item)
+    errors_calc_ene = .true.
+
+end subroutine ffdev_err_mue_setup_domains_errfce
+
+! ==============================================================================
 ! subroutine ffdev_err_mue
 ! ==============================================================================
 
-subroutine ffdev_err_mue_error(err_item,opterr)
+subroutine ffdev_err_mue_error(err_item)
 
     use ffdev_targetset
     use ffdev_targetset_dat
@@ -63,15 +76,11 @@ subroutine ffdev_err_mue_error(err_item,opterr)
 
     implicit none
     class(TypeEFTMUE)   :: err_item
-    logical             :: opterr
     ! --------------------------------------------
     integer             :: i,j
     ! --------------------------------------------------------------------------
 
     err_item%RepValue = 0.0d0
-    if( .not. err_item%Enabled ) then
-        if( opterr ) return
-    end if
 
     do i=1,nsets
         ! use only sets, which can provide reliable energy

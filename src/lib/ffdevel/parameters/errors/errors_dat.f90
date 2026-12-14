@@ -54,6 +54,7 @@ type ErrorFceType
         procedure               :: init_errfce
         procedure               :: load_errfce
         procedure               :: set_title_errfce
+        procedure               :: is_required
         procedure               :: setup_domains_errfce
         procedure               :: calc_errfce
         procedure               :: print_individual_summary_errfce
@@ -214,38 +215,43 @@ subroutine set_title_errfce(err_item)
 end subroutine set_title_errfce
 
 !===============================================================================
+
+logical function is_required(err_item,opt_only)
+
+    implicit none
+    class(ErrorFceType),intent(in) :: err_item
+    logical,intent(in)             :: opt_only
+
+    is_required = err_item%Enabled .or. (.not. opt_only .and. err_item%PrintSummary)
+
+end function is_required
+
+!===============================================================================
 ! Subroutine:  setup_domains_errfce
 !===============================================================================
 
-subroutine setup_domains_errfce(err_item,opterr)
+subroutine setup_domains_errfce(err_item)
 
     implicit none
     class(ErrorFceType) :: err_item
-    logical             :: opterr
     ! --------------------------------------------------------------------------
 
     ! disable unused variable warning
     ignored_arg__ = same_type_as(err_item,err_item)
-    ignored_arg__ = opterr .eqv. opterr
 
 end subroutine setup_domains_errfce
 
 !===============================================================================
 ! Subroutine:  calc_errfce
-! opterr - calculate minimum for error optimization
 !===============================================================================
 
-subroutine calc_errfce(err_item,opterr)
+subroutine calc_errfce(err_item)
 
     implicit none
     class(ErrorFceType) :: err_item
-    logical             :: opterr
     ! --------------------------------------------------------------------------
 
     err_item%RepValue       = 0.0d0
-
-    ! disable unused variable warning
-    ignored_arg__ = opterr .eqv. opterr
 
 end subroutine calc_errfce
 

@@ -3068,10 +3068,10 @@ end subroutine ffdev_parameters_error_num
 
 ! ==============================================================================
 ! subroutine ffdev_parameters_error_only
-! opterr - calculate minimum for error optimization
+! opt_only skips properties and penalties needed only for summaries.
 ! ==============================================================================
 
-subroutine ffdev_parameters_error_only(prms,errfcetot,opterr)
+subroutine ffdev_parameters_error_only(prms,errfcetot,opt_only)
 
     use ffdev_errors_dat
     use ffdev_errors
@@ -3080,7 +3080,7 @@ subroutine ffdev_parameters_error_only(prms,errfcetot,opterr)
     implicit none
     real(DEVDP)         :: prms(:)
     real(DEVDP)         :: errfcetot
-    logical             :: opterr
+    logical,intent(in)  :: opt_only
     ! --------------------------------------------------------------------------
 
     ! scatter parameters
@@ -3090,14 +3090,14 @@ subroutine ffdev_parameters_error_only(prms,errfcetot,opterr)
     call ffdev_parameters_to_tops()
 
     ! activate domains by enabled error or summary
-    call ffdev_errors_error_setup_domains(opterr)
+    call ffdev_errors_error_setup_domains(opt_only)
 
     ! optimize geometry if requested and then calculate energy, and optionally gradients and hessians
     ! apply combining rules for individual topologies
     call ffdev_targetset_calc_all()
 
     ! calculate error
-    call ffdev_errors_error_only(errfcetot,opterr)
+    call ffdev_errors_error_only(errfcetot,opt_only)
 
 end subroutine ffdev_parameters_error_only
 

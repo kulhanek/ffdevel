@@ -53,18 +53,14 @@ end subroutine ffdev_err_zgrad_set_title
 ! Subroutine:  ffdev_err_zgrad_setup_domains_errfce
 !===============================================================================
 
-subroutine ffdev_err_zgrad_setup_domains_errfce(err_item,opterr)
+subroutine ffdev_err_zgrad_setup_domains_errfce(err_item)
 
     implicit none
     class(TypeEFTZGrad)     :: err_item
-    logical                 :: opterr
     ! --------------------------------------------------------------------------
 
-    errors_calc_grad  = err_item%Enabled
-
-    if( .not. opterr ) then
-        errors_calc_grad  = errors_calc_grad .or. err_item%PrintSummary
-    end if
+    ignored_arg__ = same_type_as(err_item,err_item)
+    errors_calc_grad = .true.
 
 end subroutine ffdev_err_zgrad_setup_domains_errfce
 
@@ -129,7 +125,7 @@ end function ffdev_err_zgrad_grms
 ! subroutine ffdev_err_zgrad_error
 ! ==============================================================================
 
-subroutine ffdev_err_zgrad_error(err_item,opterr)
+subroutine ffdev_err_zgrad_error(err_item)
 
     use ffdev_targetset
     use ffdev_targetset_dat
@@ -138,16 +134,12 @@ subroutine ffdev_err_zgrad_error(err_item,opterr)
 
     implicit none
     class(TypeEFTZGrad) :: err_item
-    logical             :: opterr
     ! --------------------------------------------
     integer             :: i,j
     real(DEVDP)         :: grms,totgrms,nele
     ! --------------------------------------------------------------------------
 
     err_item%RepValue = 0.0d0
-    if( .not. err_item%Enabled ) then
-        if( opterr ) return
-    end if
 
     nele = 0
     totgrms = 0.0d0

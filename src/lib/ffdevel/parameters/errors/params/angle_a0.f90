@@ -101,7 +101,7 @@ end subroutine ffdev_err_angle_a0_set_title
 ! subroutine ffdev_err_angle_a0_error
 ! ==============================================================================
 
-subroutine ffdev_err_angle_a0_error(err_item,opterr)
+subroutine ffdev_err_angle_a0_error(err_item)
 
     use ffdev_targetset_dat
     use ffdev_utils
@@ -110,7 +110,6 @@ subroutine ffdev_err_angle_a0_error(err_item,opterr)
 
     implicit none
     class(TypeEFTAngleA0)    :: err_item
-    logical                 :: opterr
     ! --------------------------------------------
     integer                 :: i,j,q,ai,aj,ak
     real(DEVDP)             :: err,seterrangles,totw
@@ -118,9 +117,6 @@ subroutine ffdev_err_angle_a0_error(err_item,opterr)
     ! --------------------------------------------------------------------------
 
     err_item%RepValue = 0.0d0
-    if( .not. err_item%Enabled ) then
-        if( opterr ) return
-    end if
 
     seterrangles = 0.0
     totw = 0

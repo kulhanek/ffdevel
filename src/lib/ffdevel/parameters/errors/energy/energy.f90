@@ -144,18 +144,14 @@ end subroutine ffdev_err_energy_set_title
 ! Subroutine:  ffdev_err_energy_setup_domains_errfce
 !===============================================================================
 
-subroutine ffdev_err_energy_setup_domains_errfce(err_item,opterr)
+subroutine ffdev_err_energy_setup_domains_errfce(err_item)
 
     implicit none
     class(TypeEFTEnergy)    :: err_item
-    logical                 :: opterr
     ! --------------------------------------------------------------------------
 
-    errors_calc_ene  = err_item%Enabled
-
-    if( .not. opterr ) then
-        errors_calc_ene  = errors_calc_ene .or. err_item%PrintSummary
-    end if
+    ignored_arg__ = same_type_as(err_item,err_item)
+    errors_calc_ene = .true.
 
 end subroutine ffdev_err_energy_setup_domains_errfce
 
@@ -163,7 +159,7 @@ end subroutine ffdev_err_energy_setup_domains_errfce
 ! subroutine ffdev_err_energy_error
 ! ==============================================================================
 
-subroutine ffdev_err_energy_error(err_item,opterr)
+subroutine ffdev_err_energy_error(err_item)
 
     use ffdev_targetset
     use ffdev_targetset_dat
@@ -173,16 +169,12 @@ subroutine ffdev_err_energy_error(err_item,opterr)
 
     implicit none
     class(TypeEFTEnergy)    :: err_item
-    logical                 :: opterr
     ! --------------------------------------------
     integer                 :: i,j,nene
     real(DEVDP)             :: err,seterrene,totw
     ! --------------------------------------------------------------------------
 
     err_item%RepValue = 0.0d0
-    if( .not. err_item%Enabled ) then
-        if( opterr ) return
-    end if
 
     seterrene = 0.0
     nene = 0

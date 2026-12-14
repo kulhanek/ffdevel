@@ -99,10 +99,9 @@ end subroutine ffdev_err_bond_r0_set_title
 
 ! ==============================================================================
 ! subroutine ffdev_err_bond_r0_error
-! opterr - calculate minimum for error optimization
 ! ==============================================================================
 
-subroutine ffdev_err_bond_r0_error(err_item,opterr)
+subroutine ffdev_err_bond_r0_error(err_item)
 
     use ffdev_targetset
     use ffdev_targetset_dat
@@ -112,7 +111,6 @@ subroutine ffdev_err_bond_r0_error(err_item,opterr)
 
     implicit none
     class(TypeEFTBondR0) :: err_item
-    logical             :: opterr
     ! --------------------------------------------
     integer             :: i,j,q,ai,aj
     real(DEVDP)         :: err,seterrbonds,totw
@@ -120,9 +118,6 @@ subroutine ffdev_err_bond_r0_error(err_item,opterr)
     ! --------------------------------------------------------------------------
 
     err_item%RepValue = 0.0d0
-    if( .not. err_item%Enabled ) then
-        if( opterr ) return
-    end if
 
     ! calculate error
     seterrbonds = 0.0

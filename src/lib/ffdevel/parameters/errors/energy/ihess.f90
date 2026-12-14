@@ -120,16 +120,15 @@ end subroutine ffdev_err_ihess_set_title
 ! Subroutine:  ffdev_err_ihess_setup_domains_errfce
 !===============================================================================
 
-subroutine ffdev_err_ihess_setup_domains_errfce(err_item,opterr)
+subroutine ffdev_err_ihess_setup_domains_errfce(err_item)
 
     implicit none
     class(TypeEFTIHess)     :: err_item
-    logical                 :: opterr
     ! --------------------------------------------------------------------------
 
-    errors_calc_ihess = errors_calc_ihess .or. err_item%Enabled
-    if( .not. opterr ) errors_calc_ihess = errors_calc_ihess .or. err_item%PrintSummary
-    errors_calc_hess = errors_calc_hess .or. errors_calc_ihess
+    ignored_arg__ = same_type_as(err_item,err_item)
+    errors_calc_ihess = .true.
+    errors_calc_hess = .true.
 
 end subroutine ffdev_err_ihess_setup_domains_errfce
 
@@ -137,7 +136,7 @@ end subroutine ffdev_err_ihess_setup_domains_errfce
 ! subroutine ffdev_err_ihess_error
 ! ==============================================================================
 
-subroutine ffdev_err_ihess_error(err_item,opterr)
+subroutine ffdev_err_ihess_error(err_item)
 
     use ffdev_targetset
     use ffdev_targetset_dat
@@ -148,16 +147,12 @@ subroutine ffdev_err_ihess_error(err_item,opterr)
 
     implicit none
     class(TypeEFTIHess)     :: err_item
-    logical                 :: opterr
     ! --------------------------------------------
     integer             :: s,i,j,nihess_b,nihess_a
     real(DEVDP)         :: k1,k2,ihess_bse,ihess_ase,diff
     ! --------------------------------------------------------------------------
 
     err_item%RepValue = 0.0d0
-    if( .not. err_item%Enabled ) then
-        if( opterr ) return
-    end if
 
     ! calculate error
     select case(err_item%Realm)

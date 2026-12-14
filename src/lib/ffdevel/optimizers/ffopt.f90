@@ -231,7 +231,7 @@ subroutine ffdev_ffopt_single_point()
     call ffdev_parameters_error_only(FFParams,errfcetot,.false.)
 
     ! print error statistics
-    call ffdev_ffopt_write_error_sumlogs(SMMLOG_FINAL)
+    call ffdev_ffopt_write_error_sumlogs(SMMLOG_FINAL,errfcetot)
 
     ! write error
     write(DEV_OUT,*)
@@ -284,7 +284,7 @@ subroutine ffdev_ffopt_run()
 
     ! initial statistics
     call ffdev_parameters_error_only(FFParams,FFError,.false.)
-    call ffdev_ffopt_write_error_sumlogs(SMMLOG_INITIAL)
+    call ffdev_ffopt_write_error_sumlogs(SMMLOG_INITIAL,FFError)
 
     write(DEV_OUT,*)
     write(DEV_OUT,1)
@@ -321,7 +321,7 @@ subroutine ffdev_ffopt_run()
     ! return finial statistics
     ! wee need to recalculate error due to nrun shark mode
     call ffdev_parameters_error_only(FFParams,FFError,.false.)
-    call ffdev_ffopt_write_error_sumlogs(SMMLOG_FINAL)
+    call ffdev_ffopt_write_error_sumlogs(SMMLOG_FINAL,FFError)
 
     deallocate(FFParams,FFParamsGrd)
 
@@ -335,7 +335,7 @@ end subroutine ffdev_ffopt_run
 ! subroutine ffdev_ffopt_write_error_sumlogs
 !===============================================================================
 
-subroutine ffdev_ffopt_write_error_sumlogs(logmode)
+subroutine ffdev_ffopt_write_error_sumlogs(logmode,errfcetot)
 
     use ffdev_targetset_dat
     use ffdev_errors
@@ -347,11 +347,11 @@ subroutine ffdev_ffopt_write_error_sumlogs(logmode)
 
     implicit none
     integer                 :: logmode
+    real(DEVDP),intent(in)  :: errfcetot
     ! --------------------------------------------
     character(len=MAX_PATH) :: sname
     character(len=MAX_PATH) :: pname
     character(len=MAX_PATH) :: progname
-    real(DEVDP)             :: errfcetot
     ! --------------------------------------------------------------------------
 
     if( SaveSumLogs ) then
@@ -410,8 +410,6 @@ subroutine ffdev_ffopt_write_error_sumlogs(logmode)
                 call ffdev_utils_heading(DEV_OUT,'Best Error Summary',':')
         end select
         write(DEV_OUT,1)
-
-        call ffdev_errors_error_only(errfcetot,.false.)
 
     ! scaling weighting factors
 
@@ -477,6 +475,24 @@ subroutine ffdev_ffopt_write_error_sumlogs(logmode)
 end subroutine ffdev_ffopt_write_error_sumlogs
 
 !===============================================================================
+! The last evaluation may be a finite-difference perturbation or a trial point.
+!===============================================================================
+
+subroutine ffdev_ffopt_intermediate_summary()
+
+    use ffdev_ffopt_dat
+    use ffdev_parameters
+    use ffdev_errors_dat
+
+    implicit none
+    real(DEVDP) :: summary_error
+
+    call ffdev_parameters_error_only(FFParams,summary_error,.false.)
+    call ffdev_ffopt_write_error_sumlogs(SMMLOG_INTERMEDIATE,summary_error)
+
+end subroutine ffdev_ffopt_intermediate_summary
+
+!===============================================================================
 ! subroutine opt_steepest_descent
 !===============================================================================
 
@@ -537,7 +553,7 @@ subroutine opt_steepest_descent()
 
         if( IntSamples .gt. 0 ) then
             if( mod(istep,IntSamples) .eq. 0 ) then
-                call ffdev_ffopt_write_error_sumlogs(SMMLOG_INTERMEDIATE)
+                call ffdev_ffopt_intermediate_summary()
             end if
         end if
 
@@ -667,7 +683,7 @@ subroutine opt_lbfgs
         !===============================================================================
         if( IntSamples .gt. 0 ) then
             if( mod(istep,IntSamples) .eq. 0 ) then
-                call ffdev_ffopt_write_error_sumlogs(SMMLOG_INTERMEDIATE)
+                call ffdev_ffopt_intermediate_summary()
             end if
         end if
 
@@ -876,7 +892,11 @@ subroutine opt_nlopt_fce(value, n, x, grad, need_gradient, istep)
 
     if( IntSamples .gt. 0 ) then
         if( mod(istep,IntSamples) .eq. 0 ) then
-            call ffdev_ffopt_write_error_sumlogs(SMMLOG_INTERMEDIATE)
+            if( need_gradient > 0 ) then
+                call ffdev_ffopt_intermediate_summary()
+            else
+                call ffdev_ffopt_write_error_sumlogs(SMMLOG_INTERMEDIATE,FFError)
+            end if
         end if
     end if
 
@@ -984,10 +1004,10 @@ subroutine opt_shark_nruns
 ! print final parameters
         call ffdev_parameters_print_parameters(PARAMS_SUMMARY_OPTIMIZED)
 
-        call ffdev_ffopt_write_error_sumlogs(SMMLOG_FINAL)
+        call ffdev_ffopt_write_error_sumlogs(SMMLOG_FINAL,FFError)
 
         if( (istep .eq. 1) .or. (besterr .gt. FFError) ) then
-            call ffdev_ffopt_write_error_sumlogs(SMMLOG_BEST)
+            call ffdev_ffopt_write_error_sumlogs(SMMLOG_BEST,FFError)
             besterr = FFError
         end if
 
@@ -1079,15 +1099,15 @@ subroutine opt_shark
 
     call shark_create1(nactparms,Shark_Method,Shark_InitialStep,tmp_xg)
 
-    ! initial error
-    call ffdev_parameters_error_only(FFParams,FFError,.true.)
+    ! Include properties requested for the initial summary.
+    call ffdev_parameters_error_only(FFParams,FFError,.false.)
 
     istep = 0
 
     call write_header(.false.)
     call write_results(istep,FFError,0.0d0,0.0d0,.true.)
 
-    call ffdev_ffopt_write_error_sumlogs(SMMLOG_INITIAL)
+    call ffdev_ffopt_write_error_sumlogs(SMMLOG_INITIAL,FFError)
 
     write(DEV_OUT,*)
     write(DEV_OUT,20)
@@ -1112,8 +1132,7 @@ subroutine opt_shark
 
         if( IntSamples .gt. 0 ) then
             if( mod(istep,IntSamples) .eq. 0 ) then
-                call ffdev_parameters_error_only(FFParams,FFError,.false.)
-                call ffdev_ffopt_write_error_sumlogs(SMMLOG_INTERMEDIATE)
+                call ffdev_ffopt_intermediate_summary()
             end if
         end if
         if( istep .ne. 1 .and. abs(error - lasterror) .le. MinErrorChange ) then

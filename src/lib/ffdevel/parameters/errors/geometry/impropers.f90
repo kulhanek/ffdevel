@@ -100,7 +100,7 @@ end subroutine ffdev_err_impropers_set_title
 ! subroutine ffdev_err_impropers_error
 ! ==============================================================================
 
-subroutine ffdev_err_impropers_error(err_item,opterr)
+subroutine ffdev_err_impropers_error(err_item)
 
     use ffdev_targetset_dat
     use ffdev_utils
@@ -109,7 +109,6 @@ subroutine ffdev_err_impropers_error(err_item,opterr)
 
     implicit none
     class(TypeEFTImpropers) :: err_item
-    logical                 :: opterr
     ! --------------------------------------------
     integer             :: i,j,q,ai,aj,ak,al,idt
     real(DEVDP)         :: err,seterrimpropers,totw
@@ -117,9 +116,6 @@ subroutine ffdev_err_impropers_error(err_item,opterr)
     ! --------------------------------------------------------------------------
 
     err_item%RepValue = 0.0d0
-    if( .not. err_item%Enabled ) then
-        if( opterr ) return
-    end if
 
     seterrimpropers = 0.0
     totw = 0
