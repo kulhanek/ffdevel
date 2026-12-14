@@ -70,6 +70,7 @@ subroutine ffdev_parameters_ctrl_control(fin)
     !-------
         write(DEV_OUT,95)  GlbRngSeed
         write(DEV_OUT,105) Verbosity
+        call ffdev_ffopt_setup_rng(GlbRngSeed)
 
         if( NBParamsMode .eq. NB_PARAMS_MODE_LIKE_ONLY ) then
             ApplyCombiningRules = .true.
@@ -162,7 +163,6 @@ subroutine ffdev_parameters_ctrl_control(fin)
     end if
 
     ! setup random number generator
-    call random_seed(GlbRngSeed)
     call ffdev_ffopt_setup_rng(GlbRngSeed)
 
     return
