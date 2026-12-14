@@ -200,7 +200,6 @@ subroutine ffdev_jacobian_bonds(top,crd,idx,jac)
     real(DEVDP)     :: jac(:,:)
     ! --------------------------------------------
     integer         :: ib,i,j
-    real(DEVDP)     :: rij(3),b,dv
     ! --------------------------------------------------------------------------
 
     ! bonds
@@ -211,21 +210,31 @@ subroutine ffdev_jacobian_bonds(top,crd,idx,jac)
         j  = top%bonds(ib)%aj
 
         ! calculate gradient
-        rij(:) = crd(:,j) - crd(:,i)
-        b = sqrt ( rij(1)**2 + rij(2)**2 + rij(3)**2 )
-        dv = 1.0d0/b
-
-        ! we assume no atom overlap
-        jac(j*3-2,idx+ib) =  rij(1)*dv
-        jac(j*3-1,idx+ib) =  rij(2)*dv
-        jac(j*3-0,idx+ib) =  rij(3)*dv
-
-        jac(i*3-2,idx+ib) = -rij(1)*dv
-        jac(i*3-1,idx+ib) = -rij(2)*dv
-        jac(i*3-0,idx+ib) = -rij(3)*dv
+        call ffdev_jacobian_bond(crd,i,j,jac(:,idx+ib))
     end do
 
 end subroutine ffdev_jacobian_bonds
+
+! ------------------------------------------------------------------------------
+
+subroutine ffdev_jacobian_bond(crd,i,j,jac)
+
+    implicit none
+    real(DEVDP),intent(in) :: crd(:,:)
+    integer,intent(in)     :: i,j
+    real(DEVDP)            :: jac(:)
+    real(DEVDP)     :: rij(3),b
+    ! --------------------------------------------------------------------------
+
+    ! bonds
+
+    rij(:) = crd(:,j) - crd(:,i)
+    b = norm2(rij)
+    if( b == 0.0d0 ) return
+    jac(j*3-2:j*3) =  rij/b
+    jac(i*3-2:i*3) = -rij/b
+
+end subroutine ffdev_jacobian_bond
 
 ! ==============================================================================
 ! subroutine ffdev_jacobian_angles
@@ -234,7 +243,6 @@ end subroutine ffdev_jacobian_bonds
 subroutine ffdev_jacobian_angles(top,crd,idx,jac)
 
     use ffdev_topology_dat
-    use ffdev_utils, only: vcross
 
     implicit none
     type(TOPOLOGY)  :: top
@@ -243,39 +251,51 @@ subroutine ffdev_jacobian_angles(top,crd,idx,jac)
     real(DEVDP)     :: jac(:,:)
     ! --------------------------------------------
     integer         :: ia,i,j,k
-    real(DEVDP)     :: bji,bjk,bnormal
-    real(DEVDP)     :: rji(3),rjk(3),normal(3),di(3),dk(3)
-    ! --------------------------------------------------------------------------
 
     do ia=1,top%nangles
 
         i = top%angles(ia)%ai
         j = top%angles(ia)%aj
         k = top%angles(ia)%ak
-
-        rji = crd(:,i) - crd(:,j)
-        rjk = crd(:,k) - crd(:,j)
-        bji = norm2(rji)
-        bjk = norm2(rjk)
-        normal = vcross(rji,rjk)
-        bnormal = norm2(normal)
-
-        ! The unsigned angle has no unique derivative at a collinear geometry.
-        di = 0.0d0
-        dk = 0.0d0
-        if( bnormal > 0.0d0 ) then
-            normal = normal / bnormal
-            di = vcross(rji/bji,normal) / bji
-            dk = vcross(normal,rjk/bjk) / bjk
-        end if
-
-        jac(i*3-2:i*3,idx+ia) = di
-        jac(j*3-2:j*3,idx+ia) = -di - dk
-        jac(k*3-2:k*3,idx+ia) = dk
-
+        call ffdev_jacobian_angle(crd,i,j,k,jac(:,idx+ia))
     end do
 
 end subroutine ffdev_jacobian_angles
+
+! ------------------------------------------------------------------------------
+
+subroutine ffdev_jacobian_angle(crd,i,j,k,jac)
+
+    use ffdev_utils, only: vcross
+    implicit none
+    real(DEVDP),intent(in) :: crd(:,:)
+    integer,intent(in)     :: i,j,k
+    real(DEVDP)            :: jac(:)
+    real(DEVDP)     :: bji,bjk,bnormal
+    real(DEVDP)     :: rji(3),rjk(3),normal(3),di(3),dk(3)
+    ! --------------------------------------------------------------------------
+
+    rji = crd(:,i) - crd(:,j)
+    rjk = crd(:,k) - crd(:,j)
+    bji = norm2(rji)
+    bjk = norm2(rjk)
+    normal = vcross(rji,rjk)
+    bnormal = norm2(normal)
+
+    ! The unsigned angle has no unique derivative at a collinear geometry.
+    di = 0.0d0
+    dk = 0.0d0
+    if( bnormal > 0.0d0 ) then
+        normal = normal / bnormal
+        di = vcross(rji/bji,normal) / bji
+        dk = vcross(normal,rjk/bjk) / bjk
+    end if
+
+    jac(i*3-2:i*3) = di
+    jac(j*3-2:j*3) = -di - dk
+    jac(k*3-2:k*3) = dk
+
+end subroutine ffdev_jacobian_angle
 
 ! ==============================================================================
 ! subroutine ffdev_jacobian_dihedrals
@@ -284,7 +304,6 @@ end subroutine ffdev_jacobian_angles
 subroutine ffdev_jacobian_dihedrals(top,crd,idx,jac)
 
     use ffdev_topology_dat
-    use ffdev_utils, only: vcross
 
     implicit none
     type(TOPOLOGY)  :: top
@@ -293,10 +312,6 @@ subroutine ffdev_jacobian_dihedrals(top,crd,idx,jac)
     real(DEVDP)     :: jac(:,:)
     ! --------------------------------------------
     integer         :: ip,i,j,k,l
-    real(DEVDP)     :: gnorm,anorm,bnorm,fg,hg
-    real(DEVDP)     :: f(3),g(3),h(3),a(3),b(3)
-    real(DEVDP)     :: di(3),dj(3),dk(3),dl(3)
-    ! --------------------------------------------------------------------------
 
     do ip=1,top%ndihedrals
 
@@ -304,39 +319,55 @@ subroutine ffdev_jacobian_dihedrals(top,crd,idx,jac)
         j = top%dihedrals(ip)%aj
         k = top%dihedrals(ip)%ak
         l = top%dihedrals(ip)%al
-
-        f = crd(:,i) - crd(:,j)
-        g = crd(:,j) - crd(:,k)
-        h = crd(:,l) - crd(:,k)
-        gnorm = norm2(g)
-
-        a = vcross(f,g)
-        b = vcross(h,g)
-        anorm = norm2(a)
-        bnorm = norm2(b)
-        ! A torsion is undefined if either plane collapses. Give it a zero column.
-        if( anorm == 0.0d0 .or. bnorm == 0.0d0 ) then
-            jac(:,idx+ip) = 0.0d0
-            cycle
-        end if
-
-        ! Derivatives of the signed torsion in ffdev_gradient_dihedrals.
-        di = -(a/anorm) * (gnorm/anorm)
-        dl =  (b/bnorm) * (gnorm/bnorm)
-        g = g / gnorm
-        fg = dot_product(f,g) / gnorm
-        hg = dot_product(h,g) / gnorm
-        dj = -(1.0d0 + fg)*di - hg*dl
-        dk = fg*di + (hg - 1.0d0)*dl
-
-        jac(i*3-2:i*3,idx+ip) = di
-        jac(j*3-2:j*3,idx+ip) = dj
-        jac(k*3-2:k*3,idx+ip) = dk
-        jac(l*3-2:l*3,idx+ip) = dl
-
+        call ffdev_jacobian_dihedral(crd,i,j,k,l,jac(:,idx+ip))
     end do
 
 end subroutine ffdev_jacobian_dihedrals
+
+! ------------------------------------------------------------------------------
+
+subroutine ffdev_jacobian_dihedral(crd,i,j,k,l,jac)
+
+    use ffdev_utils, only: vcross
+    implicit none
+    real(DEVDP),intent(in) :: crd(:,:)
+    integer,intent(in)     :: i,j,k,l
+    real(DEVDP)            :: jac(:)
+    real(DEVDP)     :: gnorm,anorm,bnorm,fg,hg
+    real(DEVDP)     :: f(3),g(3),h(3),a(3),b(3)
+    real(DEVDP)     :: di(3),dj(3),dk(3),dl(3)
+    ! --------------------------------------------------------------------------
+
+    f = crd(:,i) - crd(:,j)
+    g = crd(:,j) - crd(:,k)
+    h = crd(:,l) - crd(:,k)
+    gnorm = norm2(g)
+
+    a = vcross(f,g)
+    b = vcross(h,g)
+    anorm = norm2(a)
+    bnorm = norm2(b)
+    ! A torsion is undefined if either plane collapses. Give it a zero column.
+    if( anorm == 0.0d0 .or. bnorm == 0.0d0 ) then
+        jac(:) = 0.0d0
+        return
+    end if
+
+    ! Derivatives of the signed torsion in ffdev_gradient_dihedrals.
+    di = -(a/anorm) * (gnorm/anorm)
+    dl =  (b/bnorm) * (gnorm/bnorm)
+    g = g / gnorm
+    fg = dot_product(f,g) / gnorm
+    hg = dot_product(h,g) / gnorm
+    dj = -(1.0d0 + fg)*di - hg*dl
+    dk = fg*di + (hg - 1.0d0)*dl
+
+    jac(i*3-2:i*3) = di
+    jac(j*3-2:j*3) = dj
+    jac(k*3-2:k*3) = dk
+    jac(l*3-2:l*3) = dl
+
+end subroutine ffdev_jacobian_dihedral
 
 ! ------------------------------------------------------------------------------
 

@@ -16,7 +16,7 @@
 ! along with FFDevel. If not, see <http://www.gnu.org/licenses/>.
 ! ==============================================================================
 
-module ffdev_err_zerograd
+module ffdev_err_zgrad
 
 use ffdev_constants
 use ffdev_variables
@@ -24,39 +24,39 @@ use ffdev_errors_dat
 
 !===============================================================================
 
-type, extends(ErrorFceType) :: TypeEFTZeroGrad
+type, extends(ErrorFceType) :: TypeEFTZGrad
     contains
         ! executive methods
-        procedure   :: set_title_errfce         => ffdev_err_zerograd_set_title
-        procedure   :: setup_domains_errfce     => ffdev_err_zerograd_setup_domains_errfce
-        procedure   :: calc_errfce              => ffdev_err_zerograd_error
-        procedure   :: print_individual_summary_errfce => ffdev_err_zerograd_summary
-end type TypeEFTZeroGrad
+        procedure   :: set_title_errfce                 => ffdev_err_zgrad_set_title
+        procedure   :: setup_domains_errfce             => ffdev_err_zgrad_setup_domains_errfce
+        procedure   :: calc_errfce                      => ffdev_err_zgrad_error
+        procedure   :: print_individual_summary_errfce  => ffdev_err_zgrad_summary
+end type TypeEFTZGrad
 
 contains
 
 !===============================================================================
-! Subroutine:  ffdev_err_zerograd_set_title
+! Subroutine:  ffdev_err_zgrad_set_title
 !===============================================================================
 
-subroutine ffdev_err_zerograd_set_title(err_item)
+subroutine ffdev_err_zgrad_set_title(err_item)
 
     implicit none
-    class(TypeEFTZeroGrad)    :: err_item
+    class(TypeEFTZGrad)    :: err_item
     ! --------------------------------------------------------------------------
 
-    err_item%Title = 'ZeroGrd'
+    err_item%Title = 'ZGrad'
 
-end subroutine ffdev_err_zerograd_set_title
+end subroutine ffdev_err_zgrad_set_title
 
 !===============================================================================
-! Subroutine:  ffdev_err_zerograd_setup_domains_errfce
+! Subroutine:  ffdev_err_zgrad_setup_domains_errfce
 !===============================================================================
 
-subroutine ffdev_err_zerograd_setup_domains_errfce(err_item,opterr)
+subroutine ffdev_err_zgrad_setup_domains_errfce(err_item,opterr)
 
     implicit none
-    class(TypeEFTZeroGrad)  :: err_item
+    class(TypeEFTZGrad)     :: err_item
     logical                 :: opterr
     ! --------------------------------------------------------------------------
 
@@ -66,13 +66,70 @@ subroutine ffdev_err_zerograd_setup_domains_errfce(err_item,opterr)
         errors_calc_grad  = errors_calc_grad .or. err_item%PrintSummary
     end if
 
-end subroutine ffdev_err_zerograd_setup_domains_errfce
+end subroutine ffdev_err_zgrad_setup_domains_errfce
 
 ! ==============================================================================
-! subroutine ffdev_err_zerograd_error
+! Remove the span of the constrained CV derivatives without changing the MM gradient.
 ! ==============================================================================
 
-subroutine ffdev_err_zerograd_error(err_item,opterr)
+function ffdev_err_zgrad_grms(geo) result(grms)
+
+    use ffdev_geometry_dat
+    use ffdev_jacobian
+    use ffdev_utils, only: ffdev_utils_exit
+
+    implicit none
+    type(GEOMETRY),intent(in) :: geo
+    real(DEVDP)               :: grms
+    real(DEVDP),allocatable   :: basis(:,:),grad(:)
+    real(DEVDP)               :: length
+    integer                   :: i,j,n,pass,ndim
+
+    ndim = 3*geo%natoms
+    if( geo%nrst == 0 ) then
+        grms = sqrt(sum(geo%grd**2)/ndim)
+        return
+    end if
+
+    allocate(basis(ndim,geo%nrst),grad(ndim))
+    grad = reshape(geo%grd,[ndim])
+    n = 0
+    do i=1,geo%nrst
+        associate(ai => geo%rst(i)%ai, v => basis(:,n+1))
+            v = 0.0d0
+            select case(geo%rst(i)%cvtype)
+                case('B')
+                    call ffdev_jacobian_bond(geo%crd,ai(1),ai(2),v)
+                case('A')
+                    call ffdev_jacobian_angle(geo%crd,ai(1),ai(2),ai(3),v)
+                case('D')
+                    call ffdev_jacobian_dihedral(geo%crd,ai(1),ai(2),ai(3),ai(4),v)
+                case default
+                    call ffdev_utils_exit(DEV_ERR,1,'Unsupported CV in ffdev_err_zgrad_grms!')
+            end select
+
+            ! Reorthogonalize overlapping constraints and skip redundant directions.
+            length = norm2(v)
+            do pass=1,2
+                do j=1,n
+                    v = v - dot_product(v,basis(:,j))*basis(:,j)
+                end do
+            end do
+            if( norm2(v) <= sqrt(epsilon(length))*length ) cycle
+            v = v/norm2(v)
+            grad = grad - dot_product(grad,v)*v
+            n = n + 1
+        end associate
+    end do
+    grms = sqrt(dot_product(grad,grad)/ndim)
+
+end function ffdev_err_zgrad_grms
+
+! ==============================================================================
+! subroutine ffdev_err_zgrad_error
+! ==============================================================================
+
+subroutine ffdev_err_zgrad_error(err_item,opterr)
 
     use ffdev_targetset
     use ffdev_targetset_dat
@@ -80,10 +137,10 @@ subroutine ffdev_err_zerograd_error(err_item,opterr)
     use ffdev_geometry
 
     implicit none
-    class(TypeEFTZeroGrad)  :: err_item
-    logical                 :: opterr
+    class(TypeEFTZGrad) :: err_item
+    logical             :: opterr
     ! --------------------------------------------
-    integer             :: i,j,k
+    integer             :: i,j
     real(DEVDP)         :: grms,totgrms,nele
     ! --------------------------------------------------------------------------
 
@@ -98,13 +155,8 @@ subroutine ffdev_err_zerograd_error(err_item,opterr)
         if( sets(i)%top%natoms .le. 1 ) cycle       ! at least two atoms for gradient
 
         do j=1,sets(i)%ngeos
-            grms = 0.0d0
-            do k=1,sets(i)%top%natoms
-                grms = grms + sets(i)%geo(j)%grd(1,k)**2 + sets(i)%geo(j)%grd(2,k)**2  + sets(i)%geo(j)%grd(3,k)**2
-            end do
-            if( sets(i)%top%natoms .gt. 0 ) then
-                grms = sqrt(grms/real(3 * sets(i)%top%natoms))
-            end if
+            if( sets(i)%geo(j)%trg_crd_optimized ) cycle
+            grms = ffdev_err_zgrad_grms(sets(i)%geo(j))
             totgrms = totgrms + sets(i)%geo(j)%weight * grms ** 2
             nele = nele + 1
         end do
@@ -114,63 +166,51 @@ subroutine ffdev_err_zerograd_error(err_item,opterr)
         err_item%RepValue = sqrt(totgrms/nele)
     end if
 
-end subroutine ffdev_err_zerograd_error
+end subroutine ffdev_err_zgrad_error
 
 ! ==============================================================================
-! subroutine ffdev_err_zerograd_summary
+! subroutine ffdev_err_zgrad_summary
 ! ==============================================================================
 
-subroutine ffdev_err_zerograd_summary(err_item)
+subroutine ffdev_err_zgrad_summary(err_item)
 
     use ffdev_targetset_dat
     use ffdev_geometry
 
     implicit none
-    class(TypeEFTZeroGrad)  :: err_item
+    class(TypeEFTZGrad) :: err_item
     ! --------------------------------------------
     real(DEVDP)         :: grms,totgrms,totw
-    integer             :: i,j,k
+    integer             :: i,j
     logical             :: printsum
     ! --------------------------------------------------------------------------
 
     if( .not. err_item%PrintSummary ) return
 
     printsum = .false.
-    do i=1,nsets
-        do j=1,sets(i)%ngeos
-            printsum = .true.
-        end do
-    end do
-    if( .not. printsum ) return
-
-    write(DEV_OUT,*)
-    write(DEV_OUT,5)
-    write(DEV_OUT,10)
-    write(DEV_OUT,20)
-
-    totgrms = 0.0d0
-
     totw = 0
     totgrms = 0.0d0
     do i=1,nsets
         if( sets(i)%top%natoms .le. 1 ) cycle       ! at least two atoms for gradient
 
         do j=1,sets(i)%ngeos
-            printsum = .true.
-            grms = 0.0d0
-            do k=1,sets(i)%top%natoms
-                grms = grms + sets(i)%geo(j)%grd(1,k)**2 + sets(i)%geo(j)%grd(2,k)**2  + sets(i)%geo(j)%grd(3,k)**2
-            end do
-            if( sets(i)%top%natoms .gt. 0 ) then
-                grms = sqrt(grms/real(3 * sets(i)%top%natoms))
+            if( sets(i)%geo(j)%trg_crd_optimized ) cycle
+            if( .not. printsum ) then
+                write(DEV_OUT,*)
+                write(DEV_OUT,5)
+                write(DEV_OUT,10)
+                write(DEV_OUT,20)
+                printsum = .true.
             end if
+            grms = ffdev_err_zgrad_grms(sets(i)%geo(j))
             totgrms = totgrms + sets(i)%geo(j)%weight * grms ** 2
             totw = totw + sets(i)%geo(j)%weight
             write(DEV_OUT,30) i, j, sets(i)%geo(j)%weight, grms
         end do
-        if( printsum ) write(DEV_OUT,20)
+        if( any(.not. sets(i)%geo(:)%trg_crd_optimized) ) write(DEV_OUT,20)
     end do
 
+    if( .not. printsum ) return
     if( totw .gt. 0 ) then
         totgrms = sqrt(totgrms/totw)
     end if
@@ -185,10 +225,10 @@ subroutine ffdev_err_zerograd_summary(err_item)
 40 format('# Final error (weighted per geometry) =  ',F10.3)
 45 format('# Final error (all weights)           =  ',F10.3)
 
-end subroutine ffdev_err_zerograd_summary
+end subroutine ffdev_err_zgrad_summary
 
 ! ------------------------------------------------------------------------------
 
-end module ffdev_err_zerograd
+end module ffdev_err_zgrad
 
 
