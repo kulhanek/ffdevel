@@ -163,6 +163,7 @@ subroutine ffdev_ffopt_set_default()
     Shark_EnableBoxing      = .true.
     Shark_NRuns             = 1
     Shark_ParameterGuess    = SHARK_GUESS_RANDOMIZE
+    Shark_BestSolution      = SHARK_BESTSOL_LOWEST
 
 end subroutine ffdev_ffopt_set_default
 
@@ -318,10 +319,13 @@ subroutine ffdev_ffopt_run()
 
     CurrentProgRP = 1
 
-    ! return finial statistics
-    ! wee need to recalculate error due to nrun shark mode
-    call ffdev_parameters_error_only(FFParams,FFError,.false.)
-    call ffdev_ffopt_write_error_sumlogs(SMMLOG_FINAL,FFError)
+    if( OptimizationMethod == MINIMIZATION_SHARK .and. Shark_NRuns > 1 ) then
+        ! opt_shark_nruns has already evaluated the selected solution.
+        call ffdev_ffopt_write_error_sumlogs(SMMLOG_FINAL,FFError,combined=.true.)
+    else
+        call ffdev_parameters_error_only(FFParams,FFError,.false.)
+        call ffdev_ffopt_write_error_sumlogs(SMMLOG_FINAL,FFError)
+    end if
 
     deallocate(FFParams,FFParamsGrd)
 
@@ -335,7 +339,7 @@ end subroutine ffdev_ffopt_run
 ! subroutine ffdev_ffopt_write_error_sumlogs
 !===============================================================================
 
-subroutine ffdev_ffopt_write_error_sumlogs(logmode,errfcetot)
+subroutine ffdev_ffopt_write_error_sumlogs(logmode,errfcetot,combined)
 
     use ffdev_targetset_dat
     use ffdev_errors
@@ -348,6 +352,7 @@ subroutine ffdev_ffopt_write_error_sumlogs(logmode,errfcetot)
     implicit none
     integer                 :: logmode
     real(DEVDP),intent(in)  :: errfcetot
+    logical,optional,intent(in) :: combined
     ! --------------------------------------------
     character(len=MAX_PATH) :: sname
     character(len=MAX_PATH) :: pname
@@ -371,6 +376,9 @@ subroutine ffdev_ffopt_write_error_sumlogs(logmode,errfcetot)
 
             case(SMMLOG_FINAL)
                 write(progname,10) CurrentProgID, CurrentProgRP
+                if( present(combined) ) then
+                    if( combined ) write(progname,11) CurrentProgID
+                end if
                 sname = trim(SaveSumLogsPath)//'/'//trim(progname)//'-2.final.log'
                 pname = trim(SaveSumLogsPath)//'/'//trim(progname)//'-2.final.prms'
                 write(DEV_OUT,*)
@@ -1039,10 +1047,20 @@ subroutine opt_shark_nruns
     write(DEV_OUT,*)
     write(DEV_OUT,40) bestid,tmp_FinalError(bestid)
 
-    ! set best parameters
-    FFParams(:) = tmp_FinalParams(:,bestid)
+    call ffdev_parameters_print_statistics(tmp_FinalParams)
 
-    ! recalculate error
+    select case(Shark_BestSolution)
+        case(SHARK_BESTSOL_LOWEST)
+            FFParams(:) = tmp_FinalParams(:,bestid)
+            write(DEV_OUT,50) bestid
+        case(SHARK_BESTSOL_MEAN)
+            FFParams(:) = sum(tmp_FinalParams,dim=2)/Shark_NRuns
+            write(DEV_OUT,60) Shark_NRuns
+        case default
+            call ffdev_utils_exit(DEV_ERR,1,'Unsupported Shark_BestSolution in opt_shark_nruns!')
+    end select
+
+    ! Evaluate the selected vector, including the objective at the parameter means.
     call ffdev_parameters_error_only(FFParams,FFError,.false.)
 
     call write_header(.false.)
@@ -1056,6 +1074,8 @@ subroutine opt_shark_nruns
  20 format('# --- --------------')
  30 format(I5,1X,E14.6)
  40 format('Best run is ',I5,' with error ',E14.6)
+ 50 format('Final solution uses the lowest error from run ',I0,'.')
+ 60 format('Final solution uses the mean parameters from all ',I0,' runs.')
 
 end subroutine opt_shark_nruns
 

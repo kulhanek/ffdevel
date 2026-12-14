@@ -2058,6 +2058,53 @@ subroutine ffdev_parameters_print_parameters(mode)
 end subroutine ffdev_parameters_print_parameters
 
 ! ==============================================================================
+! Report final values across all runs in the usual parameter display units.
+! ==============================================================================
+
+subroutine ffdev_parameters_print_statistics(final_params)
+
+    use ffdev_parameters_dat
+    use ffdev_targetset_dat
+
+    implicit none
+    real(DEVDP),intent(in) :: final_params(:,:)
+    integer                :: i,j,nruns,idx(4)
+    character(MAX_TNAME)   :: names(4)
+    real(DEVDP)            :: mean,stddev,scaling
+    ! --------------------------------------------------------------------------
+
+    nruns = size(final_params,2)
+    write(DEV_OUT,*)
+    write(DEV_OUT,10) nruns
+    write(DEV_OUT,20)
+    write(DEV_OUT,30)
+    do i=1,nparams
+        if( .not. params(i)%enabled ) cycle
+        associate(p => params(i), values => final_params(params(i)%pidx,:))
+            mean = sum(values)/nruns
+            stddev = sqrt(sum((values-mean)**2)/nruns)
+            scaling = ffdev_parameters_get_realm_scaling(p%realm)
+
+            idx = [p%ti,p%tj,p%tk,p%tl]
+            names = '--'
+            do j=1,4
+                if( idx(j) /= 0 ) names(j) = types(idx(j))%name
+            end do
+            write(DEV_OUT,40) i,adjustl(ffdev_parameters_get_realm_name(p%realm)), &
+                              (trim(names(j)),j=1,4),p%pn,mean*scaling,stddev*abs(scaling)
+        end associate
+    end do
+    write(DEV_OUT,30)
+    write(DEV_OUT,*)
+
+ 10 format('# Final parameter statistics over ',I0,' runs (mean +/- population standard deviation)')
+ 20 format('# ID    Realm    TI TJ TK TL PN             Mean +/-          StdDev')
+ 30 format('# -- ----------- -- -- -- -- -- ---------------- --- ----------------')
+ 40 format(I4,1X,A11,1X,4(A2,1X),I2,1X,ES16.8,' +/- ',ES16.8)
+
+end subroutine ffdev_parameters_print_statistics
+
+! ==============================================================================
 ! subroutine ffdev_targetset_disable_all_realms
 ! ==============================================================================
 

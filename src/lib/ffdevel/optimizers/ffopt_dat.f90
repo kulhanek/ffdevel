@@ -72,6 +72,7 @@ real(DEVDP)     :: Shark_InitialStep
 logical         :: Shark_EnableBoxing
 integer         :: Shark_NRuns
 integer         :: Shark_ParameterGuess
+integer         :: Shark_BestSolution
 
 ! ------------------------------------------------------------------------------
 integer, parameter      :: SHARK_MIN_ENE_TRESHOLD   = 10
@@ -85,6 +86,9 @@ integer, parameter      :: SHARK_GUESS_RANDOMIZE        = 2 ! randomize paramete
 integer, parameter      :: SHARK_GUESS_RANDOMIZE_INPUT  = 3 ! randomize input parameters, the scale is controlled by Shark_InitialStep
 integer, parameter      :: SHARK_GUESS_KEEP             = 4 ! keep previous parameters
 integer, parameter      :: SHARK_GUESS_MIX              = 5 ! mix two last parameters
+
+integer, parameter      :: SHARK_BESTSOL_LOWEST         = 1 ! use the lowest solution as the final solution
+integer, parameter      :: SHARK_BESTSOL_MEAN           = 2 ! use parameter means as the final solution
 
 ! ------------------------------------------------------------------------------
 ! working directories

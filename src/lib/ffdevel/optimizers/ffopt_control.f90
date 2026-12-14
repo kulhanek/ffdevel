@@ -504,6 +504,14 @@ subroutine read_shark_method(fin)
                     call ffdev_utils_exit(DEV_ERR,1,'Unsupported guess in read_shark_method!')
             end select
         end if
+        select case(Shark_BestSolution)
+            case(SHARK_BESTSOL_LOWEST)
+                write(DEV_OUT,85) 'lowest'
+            case(SHARK_BESTSOL_MEAN)
+                write(DEV_OUT,85) 'mean'
+            case default
+                call ffdev_utils_exit(DEV_ERR,1,'Unsupported bestsol in read_shark_method!')
+        end select
         return
     end if
 
@@ -579,6 +587,27 @@ subroutine read_shark_method(fin)
                     call ffdev_utils_exit(DEV_ERR,1,'Unsupported guess in read_shark_method!')
             end select
         end if
+        if( prmfile_get_string_by_key(fin,'bestsol', string)) then
+            select case(trim(string))
+                case('lowest')
+                    Shark_BestSolution = SHARK_BESTSOL_LOWEST
+                    write(DEV_OUT,80) trim(string)
+                case('mean')
+                    Shark_BestSolution = SHARK_BESTSOL_MEAN
+                    write(DEV_OUT,80) trim(string)
+                case default
+                    call ffdev_utils_exit(DEV_ERR,1,'Unsupported bestsol in read_shark_method!')
+            end select
+        else
+            select case(Shark_BestSolution)
+                case(SHARK_BESTSOL_LOWEST)
+                    write(DEV_OUT,85) 'lowest'
+                case(SHARK_BESTSOL_MEAN)
+                    write(DEV_OUT,85) 'mean'
+                case default
+                    call ffdev_utils_exit(DEV_ERR,1,'Unsupported bestsol in read_shark_method!')
+            end select
+        end if
     end if
 
     return
@@ -593,6 +622,8 @@ subroutine read_shark_method(fin)
  65  format ('Number of runs (nruns)                 = ',i12,'                  (default)')
  70  format ('Initial guess parameters (guess)       = ',a12)
  75  format ('Initial guess parameters (guess)       = ',a12,'                  (default)')
+ 80  format ('Best solution (bestsol)                = ',a12)
+ 85  format ('Best solution (bestsol)                = ',a12,'                  (default)')
 
 end subroutine read_shark_method
 
