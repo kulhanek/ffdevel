@@ -172,9 +172,22 @@ end subroutine ffdev_ffopt_set_default
 
 subroutine ffdev_ffopt_setup_rng(seed)
 
+    use iso_fortran_env, only: int64
+
     implicit none
-    integer     :: seed
+    integer,intent(in)  :: seed
+    integer             :: i,n
+    integer,allocatable :: state(:)
     ! --------------------------------------------------------------------------
+
+    ! Expand the scalar seed to the compiler's required Fortran RNG state size.
+    call random_seed(size=n)
+    allocate(state(n))
+    state(1) = seed
+    do i=2,n
+        state(i) = int(mod(48271_int64 * state(i-1),2147483647_int64))
+    end do
+    call random_seed(put=state)
 
     call shark_set_rngseed1(seed)
     ! call shark_set_rngseed3(seed)
