@@ -139,9 +139,9 @@ subroutine ffdev_err_l1reg_error(err_item,opterr)
         ! skip different realms
         if( params(i)%realm .ne. err_item%Realm ) cycle
 
-        ! check if it is actvated
+        ! check if it is activated
         if( err_item%OnlyFFOpt ) then
-            if( params(i)%enabled ) cycle
+            if( .not. params(i)%enabled ) cycle
         end if
 
         ! calculate error
