@@ -59,7 +59,7 @@ type GEOMETRY
     real(DEVDP)             :: total_ene        ! total energy from MM
 
 ! derivatives, etc.
-    real(DEVDP),pointer     :: grd(:,:)         ! gradient (3,natoms)
+    real(DEVDP),pointer     :: grd(:,:)         ! physical MM gradient (3,natoms)
     real(DEVDP),pointer     :: hess(:,:,:,:)    ! hessian (3,natoms,3,natoms) or normal modes
     real(DEVDP),pointer     :: nmodes(:,:,:,:)  ! normal modes (3,natoms,3,natoms)
     real(DEVDP),pointer     :: freq(:)          ! frequencies of normal vibrations (3*natoms)
@@ -79,6 +79,8 @@ type GEOMETRY
     real(DEVDP)             :: trg_energy           ! target energy
     real(DEVDP),pointer     :: trg_crd(:,:)         ! target geometry (3,natoms)
     real(DEVDP),pointer     :: trg_grd(:,:)         ! target gradient (3,natoms)
+    real(DEVDP),pointer     :: trg_cv_ijac(:,:) => null() ! pseudoinverse of target CV derivatives
+    real(DEVDP),pointer     :: trg_cv_grad(:) => null() ! target generalized gradients
     real(DEVDP),pointer     :: trg_hess(:,:,:,:)    ! target hessian (3,natoms,3,natoms)
     real(DEVDP),pointer     :: trg_ihess_bonds(:)   ! target hessian in internal coordinates - bonds
     real(DEVDP),pointer     :: trg_ihess_angles(:)  ! target hessian in internal coordinates - angles
@@ -89,6 +91,7 @@ type GEOMETRY
 ! restraints
     integer                 :: nrst                 ! number of restraints
     type(RESTRAINT),pointer :: rst(:)               ! restraints
+    real(DEVDP),pointer     :: rst_grd(:,:) => null() ! restraint gradient (3,natoms)
     real(DEVDP)             :: rst_energy           ! colvar energy penalty
 ! supplemental data
     logical                 :: sup_chrg_loaded
