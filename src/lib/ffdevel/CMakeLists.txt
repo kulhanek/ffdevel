@@ -50,7 +50,8 @@ SET(FFDEVEL_SRC
         parameters/errors/energy/energy.f90
         parameters/errors/energy/ihess.f90
         parameters/errors/energy/mue.f90
-        parameters/errors/energy/zgrad.f90
+        parameters/errors/energy/zerograd.f90
+        parameters/errors/energy/cvpgrad.f90
 
         parameters/errors/params/l1reg.f90
         parameters/errors/params/l2reg.f90
