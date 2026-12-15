@@ -63,39 +63,58 @@ real(DEVDP) function ffdev_gradient_rmsg(geo,maxgrad,maxatom)
     type(GEOMETRY)  :: geo
     real(DEVDP)     :: maxgrad
     integer         :: maxatom
+
+    if( geo%natoms == 0 ) then
+        maxgrad = 0.0d0
+        maxatom = 0
+        ffdev_gradient_rmsg = 0.0d0
+        return
+    end if
+    ffdev_gradient_rmsg = ffdev_gradient_array_rmsg(geo%grd,maxgrad,maxatom)
+
+end function ffdev_gradient_rmsg
+
+! ------------------------------------------------------------------------------
+
+real(DEVDP) function ffdev_gradient_array_rmsg(grd,maxgrad,maxatom)
+
+    implicit none
+    real(DEVDP),intent(in) :: grd(:,:)
+    real(DEVDP)            :: maxgrad
+    integer                :: maxatom
     ! ------------------------------
     integer         :: i
     real(DEVDP)     :: norm
     !------------------------------------------------------------------------------
 
     maxgrad = 0.0
-    ffdev_gradient_rmsg = 0.0
+    ffdev_gradient_array_rmsg = 0.0
     maxatom = 0
 
-    if( geo%natoms .eq. 0 ) return
+    if( size(grd,2) .eq. 0 ) return
 
-    do i=1,geo%natoms
-        norm = geo%grd(1,i)**2 + geo%grd(2,i)**2 + geo%grd(3,i)**2
-        if( abs(geo%grd(1,i)) > abs(maxgrad) ) then
-            maxgrad = geo%grd(1,i)
+    do i=1,size(grd,2)
+        norm = grd(1,i)**2 + grd(2,i)**2 + grd(3,i)**2
+        if( abs(grd(1,i)) > abs(maxgrad) ) then
+            maxgrad = grd(1,i)
             maxatom = i
         end if
-        if( abs(geo%grd(2,i)) > abs(maxgrad) ) then
-            maxgrad = geo%grd(2,i)
+        if( abs(grd(2,i)) > abs(maxgrad) ) then
+            maxgrad = grd(2,i)
             maxatom = i
         end if
-        if( abs(geo%grd(3,i)) > abs(maxgrad) ) then
-            maxgrad = geo%grd(3,i)
+        if( abs(grd(3,i)) > abs(maxgrad) ) then
+            maxgrad = grd(3,i)
             maxatom = i
         end if
-        ffdev_gradient_rmsg = ffdev_gradient_rmsg + norm
+        ffdev_gradient_array_rmsg = ffdev_gradient_array_rmsg + norm
     end do
 
-    ffdev_gradient_rmsg = sqrt(ffdev_gradient_rmsg/real(3*geo%natoms))
+    ffdev_gradient_array_rmsg = sqrt(ffdev_gradient_array_rmsg/real(3*size(grd,2)))
 
     return
 
-end function ffdev_gradient_rmsg
+end function ffdev_gradient_array_rmsg
 
 ! ==============================================================================
 ! function ffdev_gradient_rmsg
@@ -140,26 +159,41 @@ subroutine ffdev_gradient_print(fout,top,geo)
     integer         :: fout
     type(TOPOLOGY)  :: top
     type(GEOMETRY)  :: geo
+
+    call ffdev_gradient_print_array(fout,top,geo%grd)
+
+end subroutine ffdev_gradient_print
+
+! ------------------------------------------------------------------------------
+
+subroutine ffdev_gradient_print_array(fout,top,grd)
+
+    use ffdev_topology
+
+    implicit none
+    integer                :: fout
+    type(TOPOLOGY)         :: top
+    real(DEVDP),intent(in) :: grd(:,:)
     ! --------------------------------------------
     integer         :: i
     real(DEVDP)     :: stotalnorm
     ! --------------------------------------------------------------------------
 
-    write(DEV_OUT,5) geo%natoms
-    write(DEV_OUT,10)
-    write(DEV_OUT,20)
+    write(fout,5) size(grd,2)
+    write(fout,10)
+    write(fout,20)
 
     stotalnorm = 0.0d0
 
-    do i=1,geo%natoms
-        stotalnorm = stotalnorm + geo%grd(1,i)**2 + geo%grd(2,i)**2 + geo%grd(3,i)**2
+    do i=1,size(grd,2)
+        stotalnorm = stotalnorm + grd(1,i)**2 + grd(2,i)**2 + grd(3,i)**2
         write(fout,30) i, adjustl(top%atoms(i)%name), adjustl(top%atom_types(top%atoms(i)%typeid)%name), &
                           top%atoms(i)%residx, adjustl(top%atoms(i)%resname), &
-                          geo%grd(1,i), geo%grd(2,i), geo%grd(3,i)
+                          grd(1,i), grd(2,i), grd(3,i)
     end do
 
-    if( geo%natoms .gt. 0 ) then
-        stotalnorm = sqrt(stotalnorm/real(3*geo%natoms))
+    if( size(grd,2) .gt. 0 ) then
+        stotalnorm = sqrt(stotalnorm/real(3*size(grd,2)))
     end if
 
     write(fout,40)
@@ -171,7 +205,7 @@ subroutine ffdev_gradient_print(fout,top,geo)
 30 format(I6,1X,A4,1X,A4,1X,I4,1X,A4,1X,F17.8,1X,F17.8,1X,F17.8)
 40 format('# ------------------------------------------------------------------------------')
 50 format('# Root mean square deviation from zero =                       ',F17.8)
-end subroutine ffdev_gradient_print
+end subroutine ffdev_gradient_print_array
 
 ! ==============================================================================
 ! subroutine ffdev_gradient_print_notop

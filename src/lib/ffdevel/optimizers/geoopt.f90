@@ -230,14 +230,14 @@ subroutine opt_steepest_descent(fout,top,geo)
     ! --------------------------------------------
     integer                 :: istep,maxatom,alloc_status
     real(DEVDP)             :: rmsg, maxgrad, lastenergy, stepsize, totene
-    real(DEVDP),allocatable :: tmp_xg1(:,:),tmp_xg2(:,:)
+    real(DEVDP),allocatable :: tmp_xg1(:,:),tmp_xg2(:,:),totgrd(:,:)
     ! --------------------------------------------------------------------------
 
     lastenergy  = 0.0d0
     stepsize    = InitialStepSize
 
     ! allocate working array
-    allocate(tmp_xg1(3,top%natoms), tmp_xg2(3,top%natoms), &
+    allocate(tmp_xg1(3,top%natoms), tmp_xg2(3,top%natoms), totgrd(3,top%natoms), &
              stat=alloc_status)
     if( alloc_status .ne. 0 ) then
         call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate data for SD optimization!')
@@ -264,10 +264,11 @@ subroutine opt_steepest_descent(fout,top,geo)
         call ffdev_geometry_get_rst_penalty(geo)
 
         totene = geo%total_ene + geo%rst_energy
+        totgrd = geo%grd + geo%rst_grd
 
         !===============================================================================
         ! check all criteria
-        rmsg = ffdev_gradient_rmsg(geo,maxgrad,maxatom)
+        rmsg = ffdev_gradient_array_rmsg(totgrd,maxgrad,maxatom)
 
         if( istep .ne. 1 .and. abs(totene - lastenergy) .le. MinEnergyChange .and. istep .gt. DrvSteps ) then
             if( fout .gt. 0 ) then
@@ -306,24 +307,24 @@ subroutine opt_steepest_descent(fout,top,geo)
                 stepsize = MaximalStepSize
             end if
             tmp_xg1(:,:)    = geo%crd(:,:)
-            tmp_xg2(:,:)    = geo%grd(:,:)
+            tmp_xg2(:,:)    = totgrd(:,:)
             lastenergy      = totene
-            geo%crd(:,:)       = geo%crd(:,:) - geo%grd(:,:)*stepsize ! /sqrt(rmsg)
+            geo%crd(:,:)       = geo%crd(:,:) - totgrd(:,:)*stepsize ! /sqrt(rmsg)
             !write(DEV_OUT,'(/,a,I10,a)') '>>> INFO: Minimization step ',istep,' was accepted!'
         else if ( adaptivestep .and. istep .ne. 1 .and. totene .ge. lastenergy ) then
             ! go back and try smaller step
             stepsize = stepsize * RejectRatio
             geo%crd(:,:)       = tmp_xg1(:,:)
-            geo%grd(:,:)       = tmp_xg2(:,:)
-            rmsg = ffdev_gradient_rmsg(geo,maxgrad,maxatom)
-            geo%crd(:,:)       = geo%crd(:,:) - geo%grd(:,:)*stepsize ! /sqrt(rmsg)
+            totgrd(:,:)       = tmp_xg2(:,:)
+            rmsg = ffdev_gradient_array_rmsg(totgrd,maxgrad,maxatom)
+            geo%crd(:,:)       = geo%crd(:,:) - totgrd(:,:)*stepsize ! /sqrt(rmsg)
             !write(DEV_OUT,'(/,a,I10,a)') '>>> INFO: Minimization step ',istep,' was rejected!'
         else
             ! first step
             tmp_xg1(:,:)    = geo%crd(:,:)
-            tmp_xg2(:,:)    = geo%grd(:,:)
+            tmp_xg2(:,:)    = totgrd(:,:)
             lastenergy      = totene
-            geo%crd(:,:)    = geo%crd(:,:) - geo%grd(:,:)*stepsize ! /sqrt(rmsg)
+            geo%crd(:,:)    = geo%crd(:,:) - totgrd(:,:)*stepsize ! /sqrt(rmsg)
         end if
 
     end do
@@ -334,7 +335,7 @@ subroutine opt_steepest_descent(fout,top,geo)
         !$omp atomic
         NumberOfFailedRuns =  NumberOfFailedRuns + 1
         !$omp end atomic
-        geo%trg_crd_optfailed = .false.
+        geo%trg_crd_optfailed = .true.
     end if
 
     if( fout .gt. 0 ) then
@@ -358,8 +359,8 @@ subroutine opt_steepest_descent(fout,top,geo)
 
         if( PrintFinalGradient ) then
             write(fout,*)
-            call ffdev_utils_heading(fout,'Final gradient', '-')
-            call ffdev_gradient_print(fout,top,geo)
+            call ffdev_utils_heading(fout,'Final gradient (MM + restraints)', '-')
+            call ffdev_gradient_print_array(fout,top,totgrd)
         end if
     end if
 
@@ -388,7 +389,7 @@ subroutine opt_lbfgs(fout,top,geo)
     real(DEVDP)             :: rmsg, maxgrad, lastenergy, eps, xtol, totene
     integer                 :: iprint(2),iflag
     real(DEVDP),allocatable :: work(:)
-    real(DEVDP),allocatable :: tmp_xg(:,:)
+    real(DEVDP),allocatable :: tmp_xg(:,:),totgrd(:,:)
     type(LBFGSCTX)          :: ctx
     ! --------------------------------------------------------------------------
 
@@ -402,7 +403,7 @@ subroutine opt_lbfgs(fout,top,geo)
 
     ! allocate working array
     allocate(work(3*top%natoms*(2*NumberOfCorrections+1)+2*NumberOfCorrections), &
-             tmp_xg(3,top%natoms), &
+             tmp_xg(3,top%natoms), totgrd(3,top%natoms), &
              stat=alloc_status)
     if( alloc_status .ne. 0 ) then
         call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate data for L-BFGS optimization!')
@@ -428,10 +429,11 @@ subroutine opt_lbfgs(fout,top,geo)
         call ffdev_geometry_get_rst_penalty(geo)
 
         totene = geo%total_ene + geo%rst_energy
+        totgrd = geo%grd + geo%rst_grd
 
         !===============================================================================
         ! check all criteria
-        rmsg = ffdev_gradient_rmsg(geo,maxgrad,maxatom)
+        rmsg = ffdev_gradient_array_rmsg(totgrd,maxgrad,maxatom)
 
         if( istep .ne. 1 .and. abs(totene - lastenergy) .le. MinEnergyChange .and. istep .gt. DrvSteps ) then
             if( fout .gt. 0 ) then
@@ -464,7 +466,7 @@ subroutine opt_lbfgs(fout,top,geo)
         !===============================================================================
         ! do L-BFGS minimization
         call LBFGS( top%natoms*3,NumberOfCorrections, &
-                    geo%crd,totene,geo%grd,&
+                    geo%crd,totene,totgrd,&
                     .false.,tmp_xg,iprint,eps,xtol,work,iflag,ctx)
 
         if( iflag .eq. 0 ) exit
@@ -509,12 +511,12 @@ subroutine opt_lbfgs(fout,top,geo)
 
         if( PrintFinalGradient ) then
             write(fout,*)
-            call ffdev_utils_heading(fout,'Final gradient', '-')
-            call ffdev_gradient_print(fout,top,geo)
+            call ffdev_utils_heading(fout,'Final gradient (MM + restraints)', '-')
+            call ffdev_gradient_print_array(fout,top,totgrd)
         end if
     end if
 
-    deallocate(work,tmp_xg)
+    deallocate(work,tmp_xg,totgrd)
 
 end subroutine opt_lbfgs
 

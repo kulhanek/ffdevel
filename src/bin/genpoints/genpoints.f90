@@ -840,6 +840,7 @@ subroutine genpoints_stochastic_opt
         ! is energy acceptable
         if( tmpgeo%total_ene - MinEnergy .gt. MaxEnergy ) then
             RejectedPoints = RejectedPoints + 1
+            call ffdev_geometry_destroy(tmpgeo)
             cycle
         end if
 
@@ -861,6 +862,7 @@ subroutine genpoints_stochastic_opt
         Points(CurrPtsIndex)%crd(:,:) = tmpgeo%crd(:,:)
         Points(CurrPtsIndex)%angles(:) = Rotors(:)%angle
         Points(CurrPtsIndex)%active_angle = 0
+        call ffdev_geometry_destroy(tmpgeo)
     end do
 
 

@@ -89,10 +89,8 @@ program ffdev_gradient_program
 
     ! finalize topology and geometry setup
     call ffdev_topology_finalize_setup(top)
-    call ffdev_gradient_allocate(geo)
     call ffdev_geometry_init(ngeo)
     call ffdev_geometry_copy(ngeo,geo)
-    call ffdev_gradient_allocate(ngeo)
 
     ! calculate energy and gradient
     ! only restraints if any
@@ -115,31 +113,31 @@ program ffdev_gradient_program
         write(DEV_OUT,'(A)') 'Numerical gradient ...'
         call ffdev_geometry_get_rst_penalty_num(ngeo)
 
-        if( .not. ffdev_gradient_test(geo,ngeo,1.0d-3) ) then
+        if( any(abs(geo%rst_grd - ngeo%rst_grd) > 1.0d-3) ) then
             write(DEV_OUT,*)
             call ffdev_utils_heading(DEV_OUT,'Analytical gradient','=')
-            call ffdev_gradient_print(DEV_OUT,top,geo)
+            call ffdev_gradient_print_array(DEV_OUT,top,geo%rst_grd)
                 write(DEV_OUT,*)
             call ffdev_utils_heading(DEV_OUT,'Numerical gradient','=')
-            call ffdev_gradient_print(DEV_OUT,top,ngeo)
+            call ffdev_gradient_print_array(DEV_OUT,top,ngeo%rst_grd)
 
             write(DEV_OUT,*)
             call ffdev_utils_heading(DEV_OUT,'Difference in gradients','=')
-            ngeo%grd = ngeo%grd - geo%grd
-            call ffdev_gradient_print(DEV_OUT,top,ngeo)
+            ngeo%rst_grd = ngeo%rst_grd - geo%rst_grd
+            call ffdev_gradient_print_array(DEV_OUT,top,ngeo%rst_grd)
 
             call ffdev_utils_exit(DEV_ERR,1,'Analytical and numerical gradients do not match!')
         else
             write(DEV_OUT,'(A)') 'Analytical and numerical gradients match each other ...'
             write(DEV_OUT,*)
             call ffdev_utils_heading(DEV_OUT,'Numerical gradient','=')
-            call ffdev_gradient_print(DEV_OUT,top,ngeo)
+            call ffdev_gradient_print_array(DEV_OUT,top,ngeo%rst_grd)
         end if
     end if
 
     write(DEV_OUT,*)
     call ffdev_utils_heading(DEV_OUT,'Gradient','=')
-    call ffdev_gradient_print(DEV_OUT,top,geo)
+    call ffdev_gradient_print_array(DEV_OUT,top,geo%rst_grd)
 
     call ffdev_utils_footer('RST Gradient')
 

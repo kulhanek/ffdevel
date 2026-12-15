@@ -109,7 +109,8 @@ subroutine ffdev_errors_ctrl_create_errfce(errfce,errfcename)
     use ffdev_err_energy
     use ffdev_err_ihess
     use ffdev_err_mue
-    use ffdev_err_zgrad
+    use ffdev_err_zerograd
+    use ffdev_err_cvpgrad
 
 ! parameters
     use ffdev_err_l1reg
@@ -147,7 +148,9 @@ subroutine ffdev_errors_ctrl_create_errfce(errfce,errfcename)
         case('mue')
             allocate(TypeEFTMUE::errfce, stat = alloc_stat)
         case('zgrad')
-            allocate(TypeEFTZGrad::errfce, stat = alloc_stat)
+            allocate(TypeEFTZeroGrad::errfce, stat = alloc_stat)
+        case('cvpgrad')
+            allocate(TypeEFTCVpGrad::errfce, stat = alloc_stat)
 
     ! parameters
         case('l1reg')

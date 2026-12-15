@@ -23,6 +23,72 @@ use ffdev_variables
 contains
 
 ! ==============================================================================
+! Cartesian derivative of one CV, evaluated at the supplied coordinates.
+! ==============================================================================
+
+subroutine ffdev_jacobian_cv_column(crd,rst,v)
+
+    use ffdev_geometry_dat, only: RESTRAINT
+    use ffdev_utils, only: ffdev_utils_exit
+
+    implicit none
+    real(DEVDP),intent(in)     :: crd(:,:)
+    type(RESTRAINT),intent(in) :: rst
+    real(DEVDP),intent(out)    :: v(:)
+
+    associate(ai => rst%ai)
+        v = 0.0d0
+        select case(rst%cvtype)
+            case('B')
+                call ffdev_jacobian_bond(crd,ai(1),ai(2),v)
+            case('A')
+                call ffdev_jacobian_angle(crd,ai(1),ai(2),ai(3),v)
+            case('D')
+                call ffdev_jacobian_dihedral(crd,ai(1),ai(2),ai(3),ai(4),v)
+            case default
+                call ffdev_utils_exit(DEV_ERR,1,'Unsupported CV in ffdev_jacobian_cv_column!')
+        end select
+
+    end associate
+
+end subroutine ffdev_jacobian_cv_column
+
+! ==============================================================================
+! Orthonormal Cartesian derivatives of the independent constrained CVs.
+! ==============================================================================
+
+subroutine ffdev_jacobian_cv_basis(geo,basis,n)
+
+    use ffdev_geometry_dat, only: GEOMETRY
+
+    implicit none
+    type(GEOMETRY),intent(in) :: geo
+    real(DEVDP),intent(out)   :: basis(3*geo%natoms,geo%nrst)
+    integer,intent(out)       :: n
+    real(DEVDP)               :: length
+    integer                   :: i,j,pass
+
+    n = 0
+    do i=1,geo%nrst
+        associate(v => basis(:,n+1))
+            call ffdev_jacobian_cv_column(geo%crd,geo%rst(i),v)
+
+            ! Reorthogonalize overlapping constraints and skip redundant directions.
+            length = norm2(v)
+            do pass=1,2
+                do j=1,n
+                    v = v - dot_product(v,basis(:,j))*basis(:,j)
+                end do
+            end do
+            if( norm2(v) <= sqrt(epsilon(length))*length ) cycle
+            v = v/norm2(v)
+            n = n + 1
+        end associate
+    end do
+
+end subroutine ffdev_jacobian_cv_basis
+
+! ==============================================================================
 ! subroutine ffdev_jacobian_calc_all(top,crd,jac)
 ! ==============================================================================
 
@@ -55,19 +121,20 @@ end subroutine ffdev_jacobian_calc_all
 ! subroutine ffdev_jacobian_inverse(jac,ijac)
 ! ==============================================================================
 
-subroutine ffdev_jacobian_inverse(jac, ijac)
+subroutine ffdev_jacobian_inverse(jac, ijac, rcond)
 
     use ffdev_topology_dat
     use ffdev_utils
 
     implicit none
 
-    real(DEVDP)                 :: jac(:,:)
-    real(DEVDP)                 :: ijac(:,:)
+    real(DEVDP),intent(in)      :: jac(:,:)
+    real(DEVDP),intent(out)     :: ijac(:,:)
+    real(DEVDP),optional,intent(in) :: rcond
 
     integer                     :: i, m, n, k, alloc_stat, info, lwork
-    real(DEVDP), allocatable    :: a(:,:), u(:,:), vt(:,:), sig(:), sig_plus(:,:)
-    real(DEVDP), allocatable    :: temp_mat(:,:), work(:)
+    real(DEVDP), allocatable    :: a(:,:), u(:,:), vt(:,:), sig(:)
+    real(DEVDP), allocatable    :: work(:)
     integer, allocatable        :: iwork(:)
     real(DEVDP)                 :: tol, smax
 
@@ -81,7 +148,8 @@ subroutine ffdev_jacobian_inverse(jac, ijac)
 
     if (k == 0) return
 
-    allocate(a(m,n), u(m,m), vt(n,n), sig(k), sig_plus(n,m), temp_mat(n,m), &
+    ! Thin SVD avoids a square 3N by 3N matrix for a small number of CVs.
+    allocate(a(m,n), u(m,k), vt(k,n), sig(k), &
              iwork(8*k), work(1), stat=alloc_stat)
     if (alloc_stat /= 0) then
        call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate arrays in ffdev_jacobian_inverse!')
@@ -91,12 +159,11 @@ subroutine ffdev_jacobian_inverse(jac, ijac)
     u = 0.0d0
     vt = 0.0d0
     sig = 0.0d0
-    sig_plus = 0.0d0
     work = 0.0d0
 
     ! workspace query
     lwork = -1
-    call dgesdd('A', m, n, a, m, sig, u, m, vt, n, work, lwork, iwork, info)
+    call dgesdd('S', m, n, a, m, sig, u, m, vt, k, work, lwork, iwork, info)
     if (info .ne. 0) then
        call ffdev_utils_exit(DEV_ERR,1,'Unable to query workspace in ffdev_jacobian_inverse!')
     end if
@@ -110,27 +177,25 @@ subroutine ffdev_jacobian_inverse(jac, ijac)
 
     ! recompute with real workspace
     a = jac
-    call dgesdd('A', m, n, a, m, sig, u, m, vt, n, work, lwork, iwork, info)
+    call dgesdd('S', m, n, a, m, sig, u, m, vt, k, work, lwork, iwork, info)
     if (info .ne. 0) then
        call ffdev_utils_exit(DEV_ERR,1,'SVD failed in ffdev_jacobian_inverse!')
     end if
 
     smax = maxval(sig)
     tol  = epsilon(1.0d0) * max(m,n) * smax
+    if( present(rcond) ) tol = max(tol,rcond*smax)
 
     do i = 1, k
        if (sig(i) .gt. tol) then
-          sig_plus(i,i) = 1.0d0 / sig(i)
+          u(:,i) = u(:,i) / sig(i)
        else
-          sig_plus(i,i) = 0.0d0
+          u(:,i) = 0.0d0
        end if
     end do
 
-    ! ijac = V * sig_plus * U^T
-    call dgemm('N', 'T', n, m, m, 1.0d0, sig_plus, n, u, m, 0.0d0, temp_mat, n)
-    call dgemm('T', 'N', n, m, n, 1.0d0, vt, n, temp_mat, n, 0.0d0, ijac, n)
-
-    deallocate(a, u, vt, sig, sig_plus, temp_mat, work, iwork)
+    ! ijac = V * (U * Sigma^+)^T
+    call dgemm('T', 'T', n, m, k, 1.0d0, vt, k, u, m, 0.0d0, ijac, n)
 
 end subroutine ffdev_jacobian_inverse
 

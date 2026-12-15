@@ -89,6 +89,8 @@ subroutine ffdev_geometry_init(geo)
 
     geo%trg_crd             => null()
     geo%trg_grd             => null()
+    geo%trg_cv_ijac         => null()
+    geo%trg_cv_grad         => null()
     geo%trg_hess            => null()
     geo%trg_ihess_bonds     => null()
     geo%trg_ihess_angles    => null()
@@ -99,6 +101,7 @@ subroutine ffdev_geometry_init(geo)
     geo%sup_chrg        => null()
 
     geo%rst             => null()
+    geo%rst_grd         => null()
 
 end subroutine ffdev_geometry_init
 
@@ -121,8 +124,18 @@ subroutine ffdev_geometry_destroy(geo)
         deallocate(geo%crd)
     end if
 
+    if( associated(geo%trg_cv_ijac) ) then
+        deallocate(geo%trg_cv_ijac)
+    end if
+    if( associated(geo%trg_cv_grad) ) then
+        deallocate(geo%trg_cv_grad)
+    end if
+
     if( associated(geo%grd) ) then
         deallocate(geo%grd)
+    end if
+    if( associated(geo%rst_grd) )  then
+        deallocate(geo%rst_grd)
     end if
     if( associated(geo%hess) ) then
         deallocate(geo%hess)
@@ -1618,8 +1631,22 @@ real(DEVDP) function ffdev_geometry_get_dihedral_deviation(value1,value2)
 end function ffdev_geometry_get_dihedral_deviation
 
 ! ==============================================================================
+! Allocate restraint derivatives only for callers that request them.
+! ==============================================================================
+
+subroutine ffdev_geometry_reset_rst_gradient(geo)
+
+    implicit none
+    type(GEOMETRY) :: geo
+
+    if( .not. associated(geo%rst_grd) ) allocate(geo%rst_grd(3,geo%natoms))
+    geo%rst_grd = 0.0d0
+
+end subroutine ffdev_geometry_reset_rst_gradient
+
+! ==============================================================================
 ! subroutine ffdev_geometry_get_rst_penalty
-! including gardient
+! including gradient
 ! ==============================================================================
 
 subroutine ffdev_geometry_get_rst_penalty(geo)
@@ -1633,6 +1660,7 @@ subroutine ffdev_geometry_get_rst_penalty(geo)
     ! --------------------------------------------------------------------------
 
     ! reset penalty
+    call ffdev_geometry_reset_rst_gradient(geo)
     geo%rst_energy = 0.0d0
 
     do i=1,geo%nrst
@@ -1770,6 +1798,8 @@ subroutine ffdev_geometry_get_rst_penalty_num(geo)
 
     d = 5.0d-4  ! differentiation parameter
 
+    call ffdev_geometry_reset_rst_gradient(geo)
+
     ! calculate base penalty
     call ffdev_geometry_get_rst_penalty_only(geo)
 
@@ -1791,7 +1821,7 @@ subroutine ffdev_geometry_get_rst_penalty_num(geo)
             ene2 = tmp_geo%rst_energy
 
             ! gradient
-            geo%grd(j,i) = 0.5d0*(ene1-ene2)/d
+            geo%rst_grd(j,i) = 0.5d0*(ene1-ene2)/d
 
             ! move back
             tmp_geo%crd(j,i) = geo%crd(j,i)
@@ -1818,23 +1848,35 @@ subroutine ffdev_geometry_get_rst_values(geo)
     ! --------------------------------------------------------------------------
 
     do i=1,geo%nrst
-        select case(trim(geo%rst(i)%cvtype))
-            case('B')
-                geo%rst(i)%value = &
-                      ffdev_geometry_get_length(geo%crd,geo%rst(i)%ai(1),geo%rst(i)%ai(2))
-            case('A')
-                geo%rst(i)%value = &
-                      ffdev_geometry_get_angle(geo%crd,geo%rst(i)%ai(1),geo%rst(i)%ai(2),geo%rst(i)%ai(3))
-            case('D')
-                geo%rst(i)%value = &
-                      ffdev_geometry_get_dihedral(geo%crd,geo%rst(i)%ai(1),geo%rst(i)%ai(2), &
-                                                          geo%rst(i)%ai(3),geo%rst(i)%ai(4))
-            case default
-                call ffdev_utils_exit(DEV_ERR,1,'Unsupported CV in ffdev_geometry_get_rst_values!')
-        end select
+        geo%rst(i)%value = ffdev_geometry_cv_value(geo%crd,geo%rst(i))
     end do
 
 end subroutine ffdev_geometry_get_rst_values
+
+! ==============================================================================
+
+real(DEVDP) function ffdev_geometry_cv_value(crd,rst) result(value)
+
+    use ffdev_utils
+
+    implicit none
+    real(DEVDP),intent(in)     :: crd(:,:)
+    type(RESTRAINT),intent(in) :: rst
+
+    associate(ai => rst%ai)
+        select case(rst%cvtype)
+            case('B')
+                value = ffdev_geometry_get_length(crd,ai(1),ai(2))
+            case('A')
+                value = ffdev_geometry_get_angle(crd,ai(1),ai(2),ai(3))
+            case('D')
+                value = ffdev_geometry_get_dihedral(crd,ai(1),ai(2),ai(3),ai(4))
+            case default
+                call ffdev_utils_exit(DEV_ERR,1,'Unsupported CV in ffdev_geometry_cv_value!')
+        end select
+    end associate
+
+end function ffdev_geometry_cv_value
 
 ! ==============================================================================
 ! subroutine ffdev_geometry_rstsum
@@ -1941,8 +1983,8 @@ subroutine ffdev_geometry_get_bond_penalty(geo,cvidx)
 
     ! calculate gradient
     dv = DIS_FC*db/b
-    geo%grd(:,j) = geo%grd(:,j) + rij(:)*dv
-    geo%grd(:,i) = geo%grd(:,i) - rij(:)*dv
+    geo%rst_grd(:,j) = geo%rst_grd(:,j) + rij(:)*dv
+    geo%rst_grd(:,i) = geo%rst_grd(:,i) - rij(:)*dv
 
 end subroutine ffdev_geometry_get_bond_penalty
 
@@ -2007,9 +2049,9 @@ subroutine ffdev_geometry_get_angle_penalty(geo,cvidx)
     di(:) = f1 * ( rjk(:)*bjiinv*bjkinv - scp*rji(:)*bji2inv )
     dk(:) = f1 * ( rji(:)*bjiinv*bjkinv - scp*rjk(:)*bjk2inv )
 
-    geo%grd(:,i) = geo%grd(:,i) + dv*di(:)
-    geo%grd(:,k) = geo%grd(:,k) + dv*dk(:)
-    geo%grd(:,j) = geo%grd(:,j) - dv*( di(:) + dk(:) )
+    geo%rst_grd(:,i) = geo%rst_grd(:,i) + dv*di(:)
+    geo%rst_grd(:,k) = geo%rst_grd(:,k) + dv*dk(:)
+    geo%rst_grd(:,j) = geo%rst_grd(:,j) - dv*( di(:) + dk(:) )
 
 end subroutine ffdev_geometry_get_angle_penalty
 
@@ -2078,10 +2120,10 @@ subroutine ffdev_geometry_get_torsion_penalty(geo,cvidx)
     dv = ANG_FC*da
 
     ! calculate gradient
-    geo%grd(:,i) = geo%grd(:,i) + dv*( -gv/a2*a(:) )
-    geo%grd(:,j) = geo%grd(:,j) + dv*(  (gv/a2 + fg/(a2*gv))*a(:) - hg/(b2*gv)*b(:) )
-    geo%grd(:,k) = geo%grd(:,k) + dv*(  (hg/(b2*gv) - gv/b2)*b(:) - fg/(a2*gv)*a(:) )
-    geo%grd(:,l) = geo%grd(:,l) + dv*( gv/b2*b(:) )
+    geo%rst_grd(:,i) = geo%rst_grd(:,i) + dv*( -gv/a2*a(:) )
+    geo%rst_grd(:,j) = geo%rst_grd(:,j) + dv*(  (gv/a2 + fg/(a2*gv))*a(:) - hg/(b2*gv)*b(:) )
+    geo%rst_grd(:,k) = geo%rst_grd(:,k) + dv*(  (hg/(b2*gv) - gv/b2)*b(:) - fg/(a2*gv)*a(:) )
+    geo%rst_grd(:,l) = geo%rst_grd(:,l) + dv*( gv/b2*b(:) )
 
 end subroutine ffdev_geometry_get_torsion_penalty
 

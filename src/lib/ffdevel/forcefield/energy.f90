@@ -69,6 +69,7 @@ subroutine ffdev_energy_all(top,geo,skipnb)
 
     geo%total_ene = 0.0d0
     geo%rst_energy = 0.0d0
+    if( associated(geo%rst_grd) ) geo%rst_grd = 0.0d0
 
     ! bonded terms
     call ffdev_energy_bonds(top,geo)
