@@ -55,6 +55,32 @@ subroutine ffdev_topology_init(top)
 end subroutine ffdev_topology_init
 
 ! ==============================================================================
+! Release the arrays owned by a successfully loaded topology.
+! ==============================================================================
+
+subroutine ffdev_topology_destroy(top)
+
+    implicit none
+    type(TOPOLOGY) :: top
+    integer        :: i
+    ! --------------------------------------------------------------------------
+
+    do i=1,top%natoms
+        if( top%atoms(i)%nbonds > 0 ) deallocate(top%atoms(i)%bonded)
+    end do
+    do i=1,top%ndihedral_types
+        associate(dt => top%dihedral_types(i))
+            deallocate(dt%v,dt%g,dt%c,dt%p,dt%w2,dt%enabled)
+        end associate
+    end do
+    deallocate(top%atoms,top%atom_types,top%bonds,top%bond_types,top%angles,top%angle_types, &
+               top%dihedrals,top%dihedral_types,top%impropers,top%improper_types, &
+               top%nb_list,top%nb_types)
+    call ffdev_topology_init(top)
+
+end subroutine ffdev_topology_destroy
+
+! ==============================================================================
 ! subroutine ffdev_topology_load
 ! ==============================================================================
 

@@ -31,7 +31,6 @@ program ffdev_ptsihessian_program
     implicit none
     character(len=MAX_PATH) :: topname
     character(len=MAX_PATH) :: geoname
-    character(len=MAX_PATH) :: arg
     type(TOPOLOGY)          :: top
     type(GEOMETRY)          :: geo
     ! --------------------------------------------------------------------------
