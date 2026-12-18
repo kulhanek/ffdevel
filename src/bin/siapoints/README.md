@@ -41,7 +41,8 @@ The initial sections belong to the default `{MAIN}` group. Put them before
 | `[control]` | `batchsize` | `100` | Positive number of removals between reports |
 | `[control]` | `keepbase` | `off` | Set to `on` to protect all records from files ending in `-base.pts` |
 
-Both output paths must be distinct and new. The metrics file and console
+Use distinct output paths separate from the inputs. Existing results are
+overwritten without confirmation. The metrics file and console
 include the initial and final counts. Use `batchsize 1` for every count.
 To explore the curve, run down to the smallest feasible count, then rerun
 with the desired `finalsize`, the same batch size and fresh output paths.

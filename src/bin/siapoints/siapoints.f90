@@ -40,7 +40,6 @@ program siapoints
     type(SIA_TYPE) :: sia
     character(MAX_PATH) :: control
     integer :: i,m,n,metrics_unit,stat
-    logical :: exists
     ! active(:m) maps the current design back to the original point IDs.
     integer,allocatable :: active(:)
     logical,allocatable :: fixed(:)
@@ -81,11 +80,9 @@ program siapoints
     do i=1,nsets
         if( .not.sets(i)%isref ) exit
     end do
-    inquire(file=PointsName,exist=exists)
-    if( exists ) call fail('Output file exists '//trim(PointsName))
     call build_rows(i)
-    open(newunit=metrics_unit,file=MetricsName,status='new',action='write',iostat=stat)
-    if( stat /= 0 ) call fail('Cannot create new metrics file '//trim(MetricsName))
+    open(newunit=metrics_unit,file=MetricsName,status='replace',action='write',iostat=stat)
+    if( stat /= 0 ) call fail('Cannot open metrics file '//trim(MetricsName))
     call reduce(i)
     close(metrics_unit)
     call save_points(i)
@@ -234,8 +231,8 @@ subroutine save_points(s)
 
     selected = .false.
     selected(active(:m)) = .true.
-    open(newunit=out,file=PointsName,status='new',access='stream',form='unformatted',action='write',iostat=stat)
-    if( stat /= 0 ) call fail('Cannot create new output file '//trim(PointsName))
+    open(newunit=out,file=PointsName,status='replace',access='stream',form='unformatted',action='write',iostat=stat)
+    if( stat /= 0 ) call fail('Cannot open output file '//trim(PointsName))
     path = ''
     do j=1,size(active)
         if( .not.selected(j) ) cycle

@@ -14,8 +14,7 @@ def records(path):
 def select(count, batch, protect=True):
     output = work / "subset.pts"
     metrics = work / "curve.dat"
-    output.unlink(missing_ok=True)
-    metrics.unlink(missing_ok=True)
+    # Reuse both paths to check that each run replaces previous results.
     (work / "scan.in").write_text(
         "[files]\npoints subset.pts\nmetrics curve.dat\n"
         f"[control]\nfinalsize {count}\nbatchsize {batch}\n"
