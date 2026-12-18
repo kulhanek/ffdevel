@@ -24,6 +24,7 @@ program ffdev_genpoints_program
     use ffdev_variables
     use ffdev_topology
     use ffdev_geometry
+    use ffdev_restraints
     use prmfile
     use ffdev_genpoints_control
     use ffdev_genpoints_dat
@@ -298,7 +299,7 @@ subroutine genpoints_optimize_points(tmpgeo)
         do k=1,size(scanned)
             tmpgeo%rst(scanned(k))%trg_value = Points(i)%dihedrals(k)
         end do
-        call ffdev_geometry_get_rst_values(tmpgeo)
+        call ffdev_restraints_get_values(tmpgeo)
         call ffdev_geoopt_run(DEV_OUT,top,tmpgeo)
         if( tmpgeo%trg_crd_optfailed ) then
             write(DEV_OUT,'(a,i0)') 'Skipping failed optimization of point ',i
@@ -338,7 +339,7 @@ subroutine update_nearest_points(ref,scanned,source,pending,distance,nearest)
     ! --------------------------------------------------------------------------
 
     do k=1,size(scanned)
-        angles(k) = ffdev_geometry_cv_value(ref%crd,ref%rst(scanned(k)))
+        angles(k) = ffdev_restraints_cv_value(ref%crd,ref%rst(scanned(k)))
     end do
 
     ! Only the newly optimized geometry can improve a pending point's best distance.
@@ -384,7 +385,7 @@ subroutine genpoints_save_points(optgeo)
         write(optgeo%title,'(a,i0)') 'Point ',i
         optgeo%crd = Points(i)%crd
         optgeo%total_ene = Points(i)%energy
-        call ffdev_geometry_get_rst_values(optgeo)
+        call ffdev_restraints_get_values(optgeo)
         call ffdev_geometry_write_optpts(optgeo,DEV_TRAJ)
         if( i == MinOptEnergyPtsIndex ) call ffdev_geometry_save_optpts(optgeo,GenFinName)
 

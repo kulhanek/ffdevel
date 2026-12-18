@@ -23,6 +23,7 @@ program ffdev_gradient_program
     use ffdev_variables
     use ffdev_topology
     use ffdev_geometry
+    use ffdev_restraints
     use ffdev_gradient
     use ffdev_gradient_utils
 
@@ -97,21 +98,21 @@ program ffdev_gradient_program
     write(DEV_OUT,*)
     if( do_numerical ) then
         write(DEV_OUT,'(A)') 'Numerical gradient ...'
-        call ffdev_geometry_get_rst_penalty_num(geo)
+        call ffdev_restraints_get_penalty_num(geo)
     else
         write(DEV_OUT,'(A)') 'Analytical gradient ...'
-        call ffdev_geometry_get_rst_penalty(geo)
+        call ffdev_restraints_get_penalty(geo)
     end if
 
     write(DEV_OUT,*)
-    call ffdev_geometry_rstsum(DEV_OUT,geo,.false.)
+    call ffdev_restraints_summary(DEV_OUT,geo,.false.)
 
     if( do_test ) then
         write(DEV_OUT,*)
         write(DEV_OUT,'(A)') '>>> INFO: Testing gradient ...'
         write(DEV_OUT,*)
         write(DEV_OUT,'(A)') 'Numerical gradient ...'
-        call ffdev_geometry_get_rst_penalty_num(ngeo)
+        call ffdev_restraints_get_penalty_num(ngeo)
 
         if( any(abs(geo%rst_grd - ngeo%rst_grd) > 1.0d-3) ) then
             write(DEV_OUT,*)

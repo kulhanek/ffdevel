@@ -113,6 +113,7 @@ subroutine ffdev_geoopt_run(fout,top,geo)
     use ffdev_geoopt_dat
     use ffdev_topology
     use ffdev_geometry
+    use ffdev_restraints
     use ffdev_timers
 
     implicit none
@@ -126,13 +127,13 @@ subroutine ffdev_geoopt_run(fout,top,geo)
 
     ! init driving mode
     if( DrvSteps .gt. 0 ) then
-        call ffdev_geometry_rst_driving_init(geo)
+        call ffdev_restraints_driving_init(geo)
     end if
 
     if( PrintRSTSummary .and. (fout .gt. 0) ) then
         ! print summary about RSTs
         write(fout,*)
-        call ffdev_geometry_rstsum(fout,geo,DrvSteps .ne. 0)
+        call ffdev_restraints_summary(fout,geo,DrvSteps .ne. 0)
         write(fout,*)
     end if
 
@@ -218,6 +219,7 @@ subroutine opt_steepest_descent(fout,top,geo)
 
     use ffdev_topology
     use ffdev_geometry
+    use ffdev_restraints
     use ffdev_geoopt_dat
     use ffdev_gradient
     use ffdev_gradient_utils
@@ -257,11 +259,11 @@ subroutine opt_steepest_descent(fout,top,geo)
 
         ! increment RST values in driving
         if( DrvSteps .gt. 0 .and. istep .le. DrvSteps ) then
-            call ffdev_geometry_rst_driving(geo,istep,DrvSteps)
+            call ffdev_restraints_driving(geo,istep,DrvSteps)
         end if
 
         ! rst penalty
-        call ffdev_geometry_get_rst_penalty(geo)
+        call ffdev_restraints_get_penalty(geo)
 
         totene = geo%total_ene + geo%rst_energy
         totgrd = geo%grd + geo%rst_grd
@@ -354,7 +356,7 @@ subroutine opt_steepest_descent(fout,top,geo)
         if( PrintRSTSummary ) then
             ! print summary about RSTs
             write(fout,*)
-            call ffdev_geometry_rstsum(fout,geo,DrvSteps.ne.0)
+            call ffdev_restraints_summary(fout,geo,DrvSteps.ne.0)
         end if
 
         if( PrintFinalGradient ) then
@@ -374,6 +376,7 @@ subroutine opt_lbfgs(fout,top,geo)
 
     use ffdev_topology
     use ffdev_geometry
+    use ffdev_restraints
     use ffdev_geoopt_dat
     use ffdev_gradient
     use ffdev_gradient_utils
@@ -422,11 +425,11 @@ subroutine opt_lbfgs(fout,top,geo)
 
         ! increment RST values in driving
         if( DrvSteps .gt. 0 .and. istep .le. DrvSteps ) then
-            call ffdev_geometry_rst_driving(geo,istep,DrvSteps)
+            call ffdev_restraints_driving(geo,istep,DrvSteps)
         end if
 
         ! rst penalty
-        call ffdev_geometry_get_rst_penalty(geo)
+        call ffdev_restraints_get_penalty(geo)
 
         totene = geo%total_ene + geo%rst_energy
         totgrd = geo%grd + geo%rst_grd
@@ -506,7 +509,7 @@ subroutine opt_lbfgs(fout,top,geo)
         if( PrintRSTSummary ) then
             ! print summary about RSTs
             write(fout,*)
-            call ffdev_geometry_rstsum(fout,geo,DrvSteps.ne.0)
+            call ffdev_restraints_summary(fout,geo,DrvSteps.ne.0)
         end if
 
         if( PrintFinalGradient ) then

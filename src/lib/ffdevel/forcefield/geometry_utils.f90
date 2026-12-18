@@ -27,7 +27,7 @@ contains
 ! subroutine ffdev_geometry_utils_get_rmsd
 ! ==============================================================================
 
-real(DEVDP) function ffdev_geometry_utils_get_rmsd(natoms,z,ref,src,mw)
+real(DEVDP) function ffdev_geometry_utils_get_rmsd(natoms,z,ref,src,mw,deriv)
 
     use smf_periodic_table_dat
     use ffdev_utils
@@ -37,6 +37,7 @@ real(DEVDP) function ffdev_geometry_utils_get_rmsd(natoms,z,ref,src,mw)
     integer        :: z(:)
     real(DEVDP)    :: ref(:,:)
     real(DEVDP)    :: src(:,:)
+    real(DEVDP),optional,intent(out) :: deriv(:)
     logical        :: mw       ! mass weighted
     ! --------------------------------------------
     integer        :: i,info,best
@@ -44,7 +45,7 @@ real(DEVDP) function ffdev_geometry_utils_get_rmsd(natoms,z,ref,src,mw)
     real(DEVDP)    :: r11,r12,r13,r21,r22,r23,r31,r32,r33
     real(DEVDP)    :: f(4,4)
     real(DEVDP)    :: eigenvalues(4),work(26*4)
-    real(DEVDP)    :: x2sum,xr2sum
+    real(DEVDP)    :: x2sum,xr2sum,q(3),r(3),delta(3)
     ! --------------------------------------------------------------------------
 
     if( natoms .lt. 2 ) then
@@ -164,7 +165,22 @@ real(DEVDP) function ffdev_geometry_utils_get_rmsd(natoms,z,ref,src,mw)
     best = 4
 
     ! calculate rmsdt
-    ffdev_geometry_utils_get_rmsd = sqrt((x2sum + xr2sum - 2.0d0*eigenvalues(best))*itotmass)
+    ffdev_geometry_utils_get_rmsd = sqrt(max(0.0d0,(x2sum + xr2sum - 2.0d0*eigenvalues(best))*itotmass))
+
+    ! The fitted rotation and translation are stationary. Rotate the centered
+    ! reference back into the source frame to differentiate the minimum RMSD.
+    if( present(deriv) ) then
+        deriv = 0.0d0
+        if( ffdev_geometry_utils_get_rmsd <= sqrt(epsilon(1.0d0)) ) return
+        q = f(2:4,best)
+        do i=1,natoms
+            amass = 1.0d0
+            if( mw ) amass = pt_masses(z(i))
+            r = ref(:,i)-[xr1,xr2,xr3]
+            delta = src(:,i)-[x1,x2,x3]-r-2*vcross(q,vcross(q,r)-f(1,best)*r)
+            deriv(3*i-2:3*i) = amass*itotmass*delta/ffdev_geometry_utils_get_rmsd
+        end do
+    end if
 
 end function ffdev_geometry_utils_get_rmsd
 
