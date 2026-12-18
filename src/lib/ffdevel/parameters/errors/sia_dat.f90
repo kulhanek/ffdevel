@@ -1,0 +1,82 @@
+! ==============================================================================
+! This file is part of FFDevel.
+!    Copyright (C) 2026 Petr Kulhanek, kulhanek@chemi.muni.cz
+!
+! FFDevel is free software: you can redistribute it and/or modify it under
+! the terms of the GNU General Public License as published by the Free Software
+! Foundation, either version 3 of the License, or (at your option) any later
+! version.
+!
+! FFDevel is distributed in the hope that it will be useful, but WITHOUT ANY
+! WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+! FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+!
+! You should have received a copy of the GNU General Public License
+! along with FFDevel. If not, see <http://www.gnu.org/licenses/>.
+! ==============================================================================
+
+module ffdev_sia_dat
+
+use ffdev_constants, only: DEVDP
+
+! ------------------------------------------------------------------------------
+
+implicit none
+private
+public :: SIA_TYPE, SIA_BLOCK, SIA_SPECTRUM, SIA_GAIN
+
+real(DEVDP),parameter,public :: SIA_WEAK_RATIO = 1.0d-3
+
+! ------------------------------------------------------------------------------
+
+type SIA_BLOCK
+    ! Accept either raw sensitivity rows or their compact equivalent diag(sigma)*V^T.
+    real(DEVDP),allocatable     :: rows(:,:)
+    integer,allocatable         :: ids(:)
+    character(32),allocatable   :: labels(:)
+    integer                     :: nobs = 0
+    logical                     :: numerical = .false.
+    character(80)               :: name = ''
+    real(DEVDP)                 :: weight = 1.0d0
+end type
+
+! ------------------------------------------------------------------------------
+
+type SIA_SPECTRUM
+    real(DEVDP),allocatable :: sigma(:)
+    real(DEVDP),allocatable :: vt(:,:)
+    real(DEVDP),allocatable :: sd(:)
+    real(DEVDP)             :: tol = 0.0d0
+    integer                 :: rank = 0
+end type
+
+! ------------------------------------------------------------------------------
+
+type SIA_GAIN
+    integer                 :: rank_gain
+    integer                 :: base_rank
+    real(DEVDP)             :: base_condition
+    real(DEVDP)             :: emin_gain
+    ! Negative values denote undefined metrics or unbounded uncertainties.
+    real(DEVDP)             :: logdet
+    real(DEVDP)             :: weakest
+    real(DEVDP)             :: complement
+    real(DEVDP)             :: redundancy
+    real(DEVDP),allocatable :: reduction(:)
+end type
+
+! ------------------------------------------------------------------------------
+
+type SIA_TYPE
+    integer                 :: nrows = 0
+    integer,allocatable     :: ids(:)
+    integer,allocatable     :: column(:)
+    integer,allocatable     :: source(:,:)
+    real(DEVDP),allocatable :: jac(:,:)
+    logical                 :: negative_weight = .false.
+    logical                 :: numerical = .false.
+end type
+
+! ------------------------------------------------------------------------------
+
+end module ffdev_sia_dat
