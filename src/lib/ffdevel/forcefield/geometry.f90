@@ -423,6 +423,8 @@ end function ffdev_geometry_num_of_points
 
 subroutine ffdev_geometry_load_1point(geo,stream)
 
+    use iso_fortran_env, only: int64
+
     use smf_xyzfile
     use smf_xyzfile_type
     use ffdev_utils
@@ -436,6 +438,9 @@ subroutine ffdev_geometry_load_1point(geo,stream)
     character(len=255)  :: line,buffer
     character(len=80)   :: key,sym,subkey
     real(DEVDP)         :: rnum
+    integer(int64)      :: keypos
+    character(12)       :: access_mode
+    logical             :: seekable
     ! --------------------------------------------------------------------------
 
     ! load number of atoms - mandatory
@@ -483,8 +488,12 @@ subroutine ffdev_geometry_load_1point(geo,stream)
         geo%trg_crd = geo%crd
         geo%trg_crd_loaded = .true.
 
+    inquire(DEV_GEO,access=access_mode)
+    seekable = access_mode == 'STREAM'
     ! extra data - optional
     do while( .true. )
+        ! Save the exact start of the lookahead record for formatted streams.
+        if( seekable ) inquire(DEV_GEO,pos=keypos)
         ! read key line
         read(DEV_GEO,'(A)',iostat = read_stat) line
 
@@ -497,7 +506,11 @@ subroutine ffdev_geometry_load_1point(geo,stream)
         read(line,*,iostat = read_stat) k
         if( read_stat .eq. 0 ) then
             ! backspace record and return
-            backspace(DEV_GEO)
+            if( seekable ) then
+                read(DEV_GEO,'()',pos=keypos,advance='no')
+            else
+                backspace(DEV_GEO)
+            end if
             exit
         end if
 
@@ -1150,9 +1163,9 @@ subroutine ffdev_geometry_info_point(geo,mode)
 
 ! '# ---- -------------------- ------ - - - -'
 
-  10 format(I6,1X,A40,1X,F6.3,1X,E14.6,1X,A1,1X,A1,1X,A1,1X,L1,1X,L1,1X,L1,1X,L1,1X,L1,1X,A1,1X,L1)
-  20 format(I6,1X,A40,1X,F6.3,1X,F14.4,1X,A1,1X,A1,1X,A1,1X,L1,1X,L1,1X,L1,1X,L1,1X,L1,1X,A1,1X,L1)
-  30 format(I6,1X,A40,1X,F6.3,1X,14X,  1X,A1,1X,A1,1X,A1,1X,L1,1X,L1,1X,L1,1X,L1,1X,L1,1X,A1,1X,L1)
+  10 format(I6,1X,A40,1X,F6.3,1X,E14.6,5(1X,L1))
+  20 format(I6,1X,A40,1X,F6.3,1X,F14.4,5(1X,L1))
+  30 format(I6,1X,A40,1X,F6.3,1X,14X,  5(1X,L1))
 
 end subroutine ffdev_geometry_info_point
 

@@ -17,9 +17,19 @@
 
 module ffdev_targetset_control
 
+use iso_fortran_env, only: int64
 use ffdev_geometry_dat
 use ffdev_constants
 use ffdev_variables
+
+! Optional byte ranges for tools that need the original, unmodified records.
+type point_record
+    character(:),allocatable :: path
+    integer(int64) :: first,after
+end type
+type set_records
+    type(point_record),allocatable :: point(:)
+end type
 
 contains
 
@@ -27,7 +37,7 @@ contains
 ! subroutine ffdev_targetset_ctrl
 ! ==============================================================================
 
-subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
+subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
 
     use ffdev_targetset_dat
     use prmfile
@@ -39,6 +49,7 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
     implicit none
     type(PRMFILE_TYPE)          :: fin
     logical                     :: allow_nopoints
+    type(set_records),optional,allocatable,intent(out) :: records(:)
     ! --------------------------------------------
     character(PRMFILE_MAX_PATH) :: string,topin,key,geoname,sweight,field,wmode,solname
     integer                     :: i,j,k,l,alloc_status,minj,npoints,ai
@@ -84,6 +95,8 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
     if( alloc_status .ne. 0 ) then
         call ffdev_utils_exit(DEV_ERR,1,'Unable to allocate memory for target sets!')
     end if
+
+    if( present(records) ) allocate(records(nsets))
 
     ! pre-init
     sets(:)%isref       = .false.
@@ -372,6 +385,7 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
             call ffdev_geometry_info_point_header(GEO_INFO_ABSENERGY)
         end if
 
+        if( present(records) ) allocate(records(i)%point(sets(i)%ngeos))
         ! load points
         rst = prmfile_first_line(fin)
         j = 1
@@ -400,14 +414,18 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
             select case(trim(key))
                 case('point')
                     npoints = 1
-                    call ffdev_utils_open(DEV_GEO,geoname,'O')
                     stream = .false.
                 case('points')
                     npoints = ffdev_geometry_num_of_points(geoname)
-                    call ffdev_utils_open(DEV_GEO,geoname,'O')
                     stream = .true.
             end select
 
+            if( present(records) ) then
+                open(DEV_GEO,file=geoname,status='old',access='stream',form='formatted',action='read',iostat=l)
+                if( l /= 0 ) call ffdev_utils_exit(DEV_ERR,1,'Cannot open '//trim(geoname))
+            else
+                call ffdev_utils_open(DEV_GEO,geoname,'O')
+            end if
             do k=1,npoints
 
                 if( j .gt. sets(i)%ngeos ) then
@@ -426,7 +444,12 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints)
                 else
                     sets(i)%geo(j)%name = geoname
                 end if
+                if( present(records) ) then
+                    records(i)%point(j)%path = trim(geoname)
+                    inquire(DEV_GEO,pos=records(i)%point(j)%first)
+                end if
                 call ffdev_geometry_load_1point(sets(i)%geo(j),stream)
+                if( present(records) ) inquire(DEV_GEO,pos=records(i)%point(j)%after)
 
                 ! calculate target freqs and normal mode if needed
                 if(  (.not. sets(i)%nofreq) .and. sets(i)%geo(j)%trg_hess_loaded ) then
