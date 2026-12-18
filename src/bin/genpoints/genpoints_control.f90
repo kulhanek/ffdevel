@@ -104,30 +104,77 @@ subroutine ffdev_genpoints_ctrl_points(fin)
     type(PRMFILE_TYPE)  :: fin
     ! --------------------------------------------
     character(80)       :: method
-    logical             :: specified
     ! --------------------------------------------------------------------------
 
     write(DEV_OUT,'(/,a)') '=== [points] ==================================================================='
 
-    specified = .false.
-    if( prmfile_open_section(fin,'points') ) specified = prmfile_get_string_by_key(fin,'method',method)
-    if( specified ) then
-        write(DEV_OUT,'(a,a16)') 'Point generator method                 = ',trim(method)
+    if( .not. prmfile_open_section(fin,'points') ) then
+        select case(GeneratorMethod)
+            case(GENPOINTS_SYSTEMATIC_METHOD)
+                write(DEV_OUT,15) 'systematic'
+            case(GENPOINTS_SOBOL_METHOD)
+                write(DEV_OUT,15) 'sobol'
+            case default
+                call ffdev_utils_exit(DEV_ERR,1,'Unknown generator method!')
+        end select
+        write(DEV_OUT,25) prmfile_onoff(PerturbSiblings)
+        write(DEV_OUT,35) BasePerturbation
+        write(DEV_OUT,45) RandomPerturbation
+        return
     else
-        method = 'systematic'
-        write(DEV_OUT,'(a,a16,a)') 'Point generator method                 = ',trim(method),'              (default)'
+        if( prmfile_get_string_by_key(fin,'method',method) ) then
+            write(DEV_OUT,10) trim(method)
+        else
+            method = 'systematic'
+            write(DEV_OUT,15) trim(method)
+        end if
+
+        select case(method)
+            case('systematic')
+                GeneratorMethod = GENPOINTS_SYSTEMATIC_METHOD
+            case('sobol')
+                GeneratorMethod = GENPOINTS_SOBOL_METHOD
+            case default
+                call ffdev_utils_exit(DEV_ERR,1,'Unknown generator method!')
+        end select
+
+        if( prmfile_get_logical_by_key(fin,'siblings', PerturbSiblings)) then
+            write(DEV_OUT,20) prmfile_onoff(PerturbSiblings)
+        else
+            write(DEV_OUT,25) prmfile_onoff(PerturbSiblings)
+        end if
+        if( prmfile_get_real8_by_key(fin,'basepert', BasePerturbation)) then
+            write(DEV_OUT,30) BasePerturbation
+        else
+            write(DEV_OUT,35) BasePerturbation
+        end if
+        if( prmfile_get_real8_by_key(fin,'rndpert', RandomPerturbation)) then
+            write(DEV_OUT,40) RandomPerturbation
+        else
+            write(DEV_OUT,45) RandomPerturbation
+        end if
     end if
 
-    select case(method)
-        case('systematic')
-            GeneratorMethod = GENPOINTS_SYSTEMATIC_METHOD
+    select case(GeneratorMethod)
+        case(GENPOINTS_SYSTEMATIC_METHOD)
             call read_systematic_method(fin)
-        case('sobol')
-            GeneratorMethod = GENPOINTS_SOBOL_METHOD
+        case(GENPOINTS_SOBOL_METHOD)
             call read_sobol_method(fin)
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Unknown generator method!')
     end select
+
+ 10 format('Point generator method (method)        = ',A)
+ 15 format('Point generator method (method)        = ',A16,'              (default)')
+
+ 20 format('Perturb sibling torsions (siblings)    = ',A)
+ 25 format('Perturb sibling torsions (siblings)    = ',A16,'              (default)')
+
+ 30 format('Base perturbation (basepert)           = ',F16.1)
+ 35 format('Base perturbation (basepert)           = ',F16.1,'              (default)')
+
+ 40 format('Random perturbation (rndpert)          = ',F16.1)
+ 45 format('Random perturbation (rndpert)          = ',F16.1,'              (default)')
 
 end subroutine ffdev_genpoints_ctrl_points
 
@@ -206,8 +253,8 @@ subroutine read_sobol_method(fin)
  10  format ('Number of bits (nbits)                = ',I16)
  15  format ('Number of bits (nbits)                = ',I16,'              (default)')
 
- 20  format ('Scramble (scramble)                   = ',a16)
- 25  format ('Scramble (scramble)                   = ',a16,'              (default)')
+ 20  format ('Scramble sequence (scramble)          = ',A16)
+ 25  format ('Scramble sequence (scramble)          = ',A16,'              (default)')
 
 end subroutine read_sobol_method
 
@@ -215,14 +262,21 @@ end subroutine read_sobol_method
 ! subroutine ffdev_genpoints_read_restraints
 !===============================================================================
 
-subroutine ffdev_genpoints_read_restraints(fin)
+subroutine ffdev_genpoints_read_restraints(fin,geo)
 
+    use ffdev_constants, only: DEV_D2R
+    use ffdev_geometry_dat, only: GEOMETRY, RESTRAINT
+    use ffdev_restraints, only: ffdev_restraints_cv_value
     use prmfile
     use ffdev_genpoints_dat
     use ffdev_utils
 
     implicit none
     type(PRMFILE_TYPE)  :: fin
+    type(GEOMETRY), intent(in) :: geo
+    type(RESTRAINT)     :: cv
+    integer, target     :: atoms(4)
+    logical             :: keep
     integer             :: i, j, natoms, ios, nrestraints
     character(256)      :: field
     ! --------------------------------------------------------------------------
@@ -256,27 +310,36 @@ subroutine ffdev_genpoints_read_restraints(fin)
             rst%cvtype = field(1:1)
 
             if( .not. prmfile_get_field_on_line(fin,field) ) goto 100
+            keep = field == 'KEEP'
             rst%scan = field == 'SCAN'
             if( rst%scan ) then
                 if( rst%cvtype /= 'D' ) then
                     call ffdev_utils_exit(DEV_ERR,1,'Only dihedral restraints support SCAN.')
                 end if
                 rst%trg_value = 0.0_DEVDP
-            else
+            else if( .not. keep ) then
                 if( verify(trim(field),'0123456789.+-EeDd') /= 0 ) goto 100
                 read(field,*,iostat=ios) rst%trg_value
                 if( ios /= 0 ) goto 100
+                if( rst%cvtype /= 'B' ) rst%trg_value = rst%trg_value * DEV_D2R
             end if
 
-            allocate(rst%ai(natoms))
             do j=1,natoms
                 if( .not. prmfile_get_field_on_line(fin,field) ) goto 100
                 if( verify(trim(field),'0123456789') /= 0 ) goto 100
-                read(field,*,iostat=ios) rst%ai(j)
+                read(field,*,iostat=ios) atoms(j)
                 if( ios /= 0 ) goto 100
-                if( rst%ai(j) < 1 ) goto 100
+                if( atoms(j) < 1 .or. atoms(j) > geo%natoms ) then
+                    call ffdev_utils_exit(DEV_ERR,1,'Restraint atom index out of range!')
+                end if
             end do
             if( prmfile_get_field_on_line(fin,field) ) goto 100
+            rst%ai = atoms(1:natoms)
+            if( keep ) then
+                cv%cvtype = rst%cvtype
+                cv%ai => atoms(1:natoms)
+                rst%trg_value = ffdev_restraints_cv_value(geo%crd,cv)
+            end if
         end associate
         if( i < nrestraints ) then
             if( .not. prmfile_next_line(fin) ) goto 100
@@ -286,7 +349,7 @@ subroutine ffdev_genpoints_read_restraints(fin)
     return
 
 100 write(DEV_OUT,'(a,i0)') 'Invalid [restraints] entry ',i
-    call ffdev_utils_exit(DEV_ERR,1,'Expected a real value or SCAN (dihedrals only), followed by atom indices.')
+    call ffdev_utils_exit(DEV_ERR,1,'Expected a real value, KEEP or SCAN (dihedrals only), followed by atom indices.')
 
 end subroutine ffdev_genpoints_read_restraints
 

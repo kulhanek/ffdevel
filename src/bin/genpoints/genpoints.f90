@@ -18,6 +18,7 @@
 
 program ffdev_genpoints_program
 
+    use iso_fortran_env, only: int64
     use ffdev_sizes
     use ffdev_utils
     use ffdev_constants
@@ -36,6 +37,8 @@ program ffdev_genpoints_program
     type(TOPOLOGY)          :: top
     type(GEOMETRY)          :: geo
     type(GEOMETRY)          :: optgeo
+    integer, allocatable    :: scan_indices(:)
+    integer                 :: idx
     ! --------------------------------------------------------------------------
 
     call ffdev_utils_header('Generate Points')
@@ -50,7 +53,7 @@ program ffdev_genpoints_program
 
     ! process control file -----------------------------------------------------
     write(DEV_OUT,*)
-    call ffdev_utils_heading(DEV_OUT,'Reading control file', ':')
+    call ffdev_utils_heading(DEV_OUT,'Reading control file (I)', ':')
     write(DEV_OUT,'(a,a)') 'Control file name : ',trim(ctrlname)
 
     call prmfile_init(fin)
@@ -64,22 +67,9 @@ program ffdev_genpoints_program
     end if
 
     call ffdev_genpoints_ctrl_files(fin)
-    call ffdev_genpoints_ctrl_points(fin)
-    call ffdev_genpoints_read_restraints(fin)
-
-    call ffdev_geoopt_ctrl_minimize(fin)
-
-    ! check if everything was read
-    if( prmfile_count_ulines(fin) .ne. 0 ) then
-        write(DEV_OUT,*)
-        call prmfile_dump(fin,DEV_OUT,.true.)
-        call ffdev_utils_exit(DEV_ERR,1,'Unprocessed lines found in the control file!')
-    end if
-
-    ! release the file
-    call prmfile_clear(fin)
 
     ! --------------------------------------------------------------------------
+    ! now we need to load files as they are used in some control sections
     write(DEV_OUT,*)
     call ffdev_utils_heading(DEV_OUT,'Input data', ':')
 
@@ -109,6 +99,27 @@ program ffdev_genpoints_program
 
     ! finalize topology and geometry setup
     call ffdev_topology_finalize_setup(top)
+! --------------------------------------------------------------------------
+
+    write(DEV_OUT,*)
+    call ffdev_utils_heading(DEV_OUT,'Reading control file (II)', ':')
+    write(DEV_OUT,'(a,a)') 'Control file name : ',trim(ctrlname)
+
+    ! read the rest of the control files
+    call ffdev_genpoints_ctrl_points(fin)
+    call ffdev_genpoints_read_restraints(fin,geo)
+
+    call ffdev_geoopt_ctrl_minimize(fin)
+
+    ! check if everything was read
+    if( prmfile_count_ulines(fin) .ne. 0 ) then
+        write(DEV_OUT,*)
+        call prmfile_dump(fin,DEV_OUT,.true.)
+        call ffdev_utils_exit(DEV_ERR,1,'Unprocessed lines found in the control file!')
+    end if
+
+    ! release the file
+    call prmfile_clear(fin)
 
     ! --------------------------------------------------------------------------
     write(DEV_OUT,*)
@@ -121,9 +132,21 @@ program ffdev_genpoints_program
             call genpoints_sobol
     end select
 
+    ! --------------------------------------------------------------------------
+
     write(DEV_OUT,*)
     call ffdev_utils_heading(DEV_OUT,'Optimize points', ':')
-    call genpoints_optimize_points(optgeo)
+    scan_indices = pack([(idx,idx=1,size(InputRestraints))],[(InputRestraints(idx)%scan,idx=1,size(InputRestraints))])
+    call genpoints_optimize_points(optgeo,scan_indices)
+
+    ! --------------------------------------------------------------------------
+
+    if( PerturbSiblings ) then
+        write(DEV_OUT,*)
+        call ffdev_utils_heading(DEV_OUT,'Perturb sibling torsions', ':')
+
+        call genpoints_perturb_siblings(scan_indices)
+    end if
 
     ! --------------------------------------------------------------------------
     write(DEV_OUT,*)
@@ -240,35 +263,75 @@ subroutine genpoints_init_points(nscan)
 end subroutine genpoints_init_points
 
 !===============================================================================
-! subroutine genpoints_optimize_points
-!===============================================================================
 
-subroutine genpoints_optimize_points(tmpgeo)
+subroutine genpoints_init_optgeo(tmpgeo,extra)
 
     use ffdev_gradient_utils
-    use ffdev_geoopt
 
     implicit none
     type(GEOMETRY), intent(out) :: tmpgeo
-    integer         :: i, j, k, step, source
-    integer, allocatable :: scanned(:), nearest(:)
-    logical, allocatable :: pending(:)
-    real(DEVDP), allocatable :: distance(:)
-    ! --------------------------------------------------------------------------
+    integer, intent(in) :: extra
+    integer :: j
 
     call ffdev_geometry_allocate(tmpgeo,top%natoms)
     call ffdev_gradient_allocate(tmpgeo)
-    tmpgeo%nrst = size(InputRestraints)
+    tmpgeo%nrst = size(InputRestraints) + extra
     allocate(tmpgeo%rst(tmpgeo%nrst))
-    scanned = pack([(j,j=1,tmpgeo%nrst)],InputRestraints%scan)
-    do j=1,tmpgeo%nrst
+    do j=1,size(InputRestraints)
         associate(rst => tmpgeo%rst(j), inp => InputRestraints(j))
-            if( any(inp%ai > top%natoms) ) call ffdev_utils_exit(DEV_ERR,1,'Restraint atom index out of range!')
             rst%cvtype = inp%cvtype
             allocate(rst%ai(size(inp%ai)),source=inp%ai)
         end associate
     end do
 
+    do j=size(InputRestraints)+1,tmpgeo%nrst
+        tmpgeo%rst(j)%cvtype = 'D'
+        allocate(tmpgeo%rst(j)%ai(4))
+    end do
+    allocate(tmpgeo%z(top%natoms))
+    do j=1,top%natoms
+        tmpgeo%z(j) = top%atom_types(top%atoms(j)%typeid)%z
+    end do
+
+end subroutine genpoints_init_optgeo
+
+!===============================================================================
+
+subroutine genpoints_set_restraints(tmpgeo,i,scanned)
+
+    implicit none
+    type(GEOMETRY), intent(inout) :: tmpgeo
+    integer, intent(in) :: i, scanned(:)
+    integer :: j, k
+
+    ! Driving can modify targets, so restore all input restraints on every run.
+    do j=1,size(InputRestraints)
+        tmpgeo%rst(j)%trg_value = InputRestraints(j)%trg_value
+    end do
+    do k=1,size(scanned)
+        tmpgeo%rst(scanned(k))%trg_value = Points(i)%dihedrals(k)
+    end do
+
+end subroutine genpoints_set_restraints
+
+!===============================================================================
+! subroutine genpoints_optimize_points
+!===============================================================================
+
+subroutine genpoints_optimize_points(tmpgeo,scanned)
+
+    use ffdev_geoopt
+
+    implicit none
+    type(GEOMETRY), intent(out) :: tmpgeo
+    integer, intent(in) :: scanned(:)
+    integer         :: i, step, source
+    integer, allocatable :: nearest(:)
+    logical, allocatable :: pending(:)
+    real(DEVDP), allocatable :: distance(:)
+    ! --------------------------------------------------------------------------
+
+    call genpoints_init_optgeo(tmpgeo,0)
     allocate(distance(NPoints),nearest(NPoints),pending(NPoints))
     pending = .true.
     distance = huge(1.0_DEVDP)
@@ -291,14 +354,7 @@ subroutine genpoints_optimize_points(tmpgeo)
         end if
         write(DEV_OUT,'(a)') '# ==============================================================================' 
 
-        ! Driving can modify targets, so restore all fixed restraints on every run.
-        do j=1,tmpgeo%nrst
-            tmpgeo%rst(j)%trg_value = InputRestraints(j)%trg_value
-            if( tmpgeo%rst(j)%cvtype /= 'B' ) tmpgeo%rst(j)%trg_value = tmpgeo%rst(j)%trg_value * DEV_D2R
-        end do
-        do k=1,size(scanned)
-            tmpgeo%rst(scanned(k))%trg_value = Points(i)%dihedrals(k)
-        end do
+        call genpoints_set_restraints(tmpgeo,i,scanned)
         call ffdev_restraints_get_values(tmpgeo)
         call ffdev_geoopt_run(DEV_OUT,top,tmpgeo)
         if( tmpgeo%trg_crd_optfailed ) then
@@ -359,26 +415,243 @@ end subroutine update_nearest_points
 
 !===============================================================================
 
+function genpoints_filename(order) result(filename)
+
+    implicit none
+    integer, intent(in) :: order
+    character(len=MAX_PATH) :: filename
+    character(len=32) :: suffix
+    integer :: n
+
+    n = len_trim(GenOutName)
+    if( n >= 4 ) then
+        if( GenOutName(n-3:n) == '.pts' ) n = n - 4
+    end if
+    select case(order)
+        case(0)
+            suffix = '-base.pts'
+        case(1)
+            suffix = '-singlepert.pts'
+        case(2)
+            suffix = '-doublepert.pts'
+        case(3)
+            suffix = '-triplepert.pts'
+        case default
+            write(suffix,'(a,i0,a)') '-',order,'pert.pts'
+    end select
+    if( n + len_trim(suffix) > len(filename) ) call ffdev_utils_exit(DEV_ERR,1,'Point file name too long!')
+    filename = GenOutName(:n)//trim(suffix)
+
+end function genpoints_filename
+
+!===============================================================================
+
+function torsion_atoms(idx) result(atoms)
+
+    implicit none
+    integer, intent(in) :: idx
+    integer :: atoms(4)
+
+    associate(d => top%dihedrals(idx))
+        atoms = [d%ai,d%aj,d%ak,d%al]
+    end associate
+
+end function torsion_atoms
+
+!===============================================================================
+
+subroutine genpoints_detect_siblings(scanned,groups,ng)
+
+    implicit none
+    integer, intent(in) :: scanned(:)
+    type(GENSIBLINGGROUP), intent(out) :: groups(:)
+    integer, intent(out) :: ng
+    integer :: i, j, k, bond(2), atoms(4), n
+    integer, allocatable :: candidates(:)
+
+    allocate(candidates(top%ndihedrals))
+    ng = 0
+    scans: do i=1,size(scanned)
+        bond = InputRestraints(scanned(i))%ai(2:3)
+        if( bond(1) > bond(2) ) bond = bond(2:1:-1)
+        do j=1,ng
+            if( all(groups(j)%bond == bond) ) cycle scans
+        end do
+
+        n = 0
+        torsions: do j=1,top%ndihedrals
+            atoms = torsion_atoms(j)
+            if( atoms(2) > atoms(3) ) atoms = atoms(4:1:-1)
+            if( any(atoms(2:3) /= bond) ) cycle
+            do k=1,size(InputRestraints)
+                if( InputRestraints(k)%cvtype /= 'D' ) cycle
+                associate(ai => InputRestraints(k)%ai)
+                    if( all(ai == atoms) .or. all(ai == atoms(4:1:-1)) ) cycle torsions
+                end associate
+            end do
+            do k=1,n
+                if( all(torsion_atoms(candidates(k)) == atoms) .or. &
+                    all(torsion_atoms(candidates(k)) == atoms(4:1:-1)) ) cycle torsions
+            end do
+            n = n + 1
+            candidates(n) = j
+        end do torsions
+        write(DEV_OUT,'(a,2i6,a,i0)') 'Central bond ',bond,'  siblings = ',n
+        if( n == 0 ) cycle
+        ng = ng + 1
+        groups(ng)%bond = bond
+        groups(ng)%dihedrals = candidates(:n)
+        do j=1,n
+            write(DEV_OUT,'(a,4i6)') '    D ',torsion_atoms(candidates(j))
+        end do
+    end do scans
+
+end subroutine genpoints_detect_siblings
+
+!===============================================================================
+
+subroutine genpoints_select_siblings(groups,selected)
+
+    implicit none
+    type(GENSIBLINGGROUP), intent(in) :: groups(:)
+    integer, intent(out) :: selected(:)
+    integer :: pool(size(groups)), j, k, g
+    real(DEVDP) :: rnd(2)
+
+    ! Draw groups without replacement, then one torsion per group.
+    pool = [(j,j=1,size(groups))]
+    do j=1,size(selected)
+        call random_number(rnd)
+        k = j + int(rnd(1)*(size(groups)-j+1))
+        g = pool(k)
+        pool(k) = pool(j)
+        k = 1 + int(rnd(2)*size(groups(g)%dihedrals))
+        selected(j) = groups(g)%dihedrals(k)
+    end do
+
+end subroutine genpoints_select_siblings
+
+!===============================================================================
+
+subroutine genpoints_perturb_point(tmpgeo,i,scanned,selected,converged)
+
+    use ffdev_geoopt
+
+    implicit none
+    type(GEOMETRY), intent(inout) :: tmpgeo
+    integer, intent(in) :: i, scanned(:), selected(:)
+    integer(int64), intent(inout) :: converged
+    integer(int64) :: mask
+    integer :: j, order
+    real(DEVDP) :: angle(size(selected)), delta(size(selected)), target
+    character(len=size(selected)) :: signs
+
+    order = size(selected)
+    call random_number(delta)
+    delta = abs(BasePerturbation + RandomPerturbation*delta)*DEV_D2R
+    do j=1,order
+        associate(rst => tmpgeo%rst(size(InputRestraints)+j))
+            rst%ai = torsion_atoms(selected(j))
+            angle(j) = ffdev_restraints_cv_value(Points(i)%crd,rst)
+        end associate
+    end do
+
+    do mask=0_int64,2_int64**order-1
+        tmpgeo%crd = Points(i)%crd
+        call genpoints_set_restraints(tmpgeo,i,scanned)
+        do j=1,order
+            signs(j:j) = merge('-','+',btest(mask,j-1))
+            target = angle(j) + merge(-delta(j),delta(j),btest(mask,j-1))
+            tmpgeo%rst(size(InputRestraints)+j)%trg_value = modulo(target+DEV_PI,2*DEV_PI) - DEV_PI
+        end do
+        write(tmpgeo%title,'(a,i0,a,i0,a,a)') 'Point ',i,' perturbation ',order,' signs ',signs
+        write(DEV_OUT,'(/,a)') trim(tmpgeo%title)
+        call ffdev_restraints_get_values(tmpgeo)
+        call ffdev_geoopt_run(DEV_OUT,top,tmpgeo)
+        if( tmpgeo%trg_crd_optfailed ) then
+            write(DEV_OUT,'(a)') 'Skipping failed perturbation.'
+            cycle
+        end if
+        call ffdev_restraints_get_values(tmpgeo)
+        call ffdev_geometry_write_optpts(tmpgeo,DEV_TRAJ)
+        converged = converged + 1
+    end do
+
+end subroutine genpoints_perturb_point
+
+!===============================================================================
+
+subroutine genpoints_perturb_siblings(scanned)
+
+    implicit none
+    integer, intent(in) :: scanned(:)
+    type(GENSIBLINGGROUP) :: groups(size(scanned))
+    type(GEOMETRY) :: tmpgeo
+    integer, allocatable :: selected(:)
+    integer :: i, order, ng
+    integer(int64) :: attempts, total, converged
+    character(len=MAX_PATH) :: filename
+
+    call genpoints_detect_siblings(scanned,groups,ng)
+    if( ng == 0 ) then
+        write(DEV_OUT,'(a)') 'WARNING: No eligible sibling torsions.'
+        return
+    end if
+    if( abs(BasePerturbation)+abs(RandomPerturbation) <= 0.0_DEVDP ) then
+        write(DEV_OUT,'(a)') 'WARNING: Zero perturbations generate redundant geometries.'
+    end if
+
+    total = 0
+    attempts = count(Points%optimized,kind=int64)
+    do order=1,ng
+        if( attempts > (huge(total)-total)/2 ) call ffdev_utils_exit(DEV_ERR,1,'Too many sibling perturbations!')
+        attempts = 2*attempts
+        total = total + attempts
+    end do
+    write(DEV_OUT,'(a,i0)') 'Planned sibling optimizations = ',total
+
+    do order=1,ng
+        filename = genpoints_filename(order)
+        write(DEV_OUT,'(a,a)') 'Perturbed points file = ',trim(filename)
+        call ffdev_utils_open(DEV_TRAJ,filename,'R')
+        call genpoints_init_optgeo(tmpgeo,order)
+        allocate(selected(order))
+        converged = 0
+        do i=1,NPoints
+            if( .not. Points(i)%optimized ) cycle
+            call genpoints_select_siblings(groups(:ng),selected)
+            call genpoints_perturb_point(tmpgeo,i,scanned,selected,converged)
+        end do
+        close(DEV_TRAJ)
+        deallocate(selected)
+        call ffdev_geometry_destroy(tmpgeo)
+        attempts = count(Points%optimized,kind=int64)*2_int64**order
+        write(DEV_OUT,'(a,i0,a,i0,a,i0,a,i0)') 'Order ',order,' attempted = ',attempts, &
+                                              ' converged = ',converged,' failed = ',attempts-converged
+    end do
+
+end subroutine genpoints_perturb_siblings
+
+!===============================================================================
+
 subroutine genpoints_save_points(optgeo)
 
     implicit none
     type(GEOMETRY) :: optgeo
+    character(len=MAX_PATH) :: filename
     integer        :: i, j, write_stat
     real(DEVDP)    :: values(optgeo%nrst)
     ! --------------------------------------------------------------------------
 
-    write(DEV_OUT,'(a,a)') 'File name with generated points     = ',trim(GenOutName)
+    filename = GenOutName
+    if( PerturbSiblings ) filename = genpoints_filename(0)
+    write(DEV_OUT,'(a,a)') 'File name with generated points     = ',trim(filename)
     write(DEV_OUT,'(a,i0)') 'Number of generated points          = ',count(Points%optimized)
     write(DEV_OUT,'(a,a)') 'File name with global minimum point = ',trim(GenFinName)
 
     write(DEV_OUT,'(a,a)') 'File name with energy profile       = ',trim(GenENEName)
 
-    allocate(optgeo%z(top%natoms))
-    do i=1,top%natoms
-        optgeo%z(i) = top%atom_types(top%atoms(i)%typeid)%z
-    end do
-
-    call ffdev_utils_open(DEV_TRAJ,GenOutName,'U')
+    call ffdev_utils_open(DEV_TRAJ,filename,'U')
     call ffdev_utils_open(DEV_OTRAJ,GenENEName,'R')
     do i=1,NPoints
         if( .not. Points(i)%optimized ) cycle

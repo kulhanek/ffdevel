@@ -35,19 +35,22 @@ character(len=MAX_PATH) :: GenENEName   = 'points.ene'      ! energy name
 character(len=MAX_PATH) :: GenFinName   = 'min.pts'         ! structure with global minimum energy
 
 ! === [points] =================================================================
-integer         :: GeneratorMethod
+integer         :: GeneratorMethod      = GENPOINTS_SYSTEMATIC_METHOD
+logical         :: PerturbSiblings      = .false.
+real(DEVDP)     :: BasePerturbation     = 20.0d0
+real(DEVDP)     :: RandomPerturbation   = 10.0d0
 
 ! === [systematic] =============================================================
-integer         :: NumOf1DPoints    = 18        ! (nsteps)
+integer         :: NumOf1DPoints        = 18        ! (nsteps)
 
 ! === [sobol] ==================================================================
-integer         :: NumOfBits        = 8         ! (nbits)
-logical         :: Scramble         = .true.    ! (scramble)
+integer         :: NumOfBits            = 8         ! (nbits)
+logical         :: Scramble             = .true.    ! (scramble)
 
 ! === [restraints] =============================================================
 
 type GENRESTRAINT
-    real(DEVDP)                 :: trg_value
+    real(DEVDP)                 :: trg_value  ! angular targets in radians
     logical                     :: scan
     character(len=MAX_CVTYPE)   :: cvtype
     integer,allocatable         :: ai(:)
@@ -61,14 +64,20 @@ type(GENRESTRAINT),allocatable  :: InputRestraints(:)    ! input restraints
 ! D VALUE AT1 AT2 AT3 AT4
 ! D SCAN  AT1 AT2 AT3 AT4        <- value will be filled from the CV scanner
 ! B and A do not support SCAN mode
+! value can be a number or KEEP to use the value from the input geometry
 
 ! ------------------------------------------------------------------------------
 
+type GENSIBLINGGROUP
+    integer                 :: bond(2)
+    integer, allocatable    :: dihedrals(:)
+end type GENSIBLINGGROUP
+
 type GENPOINT
     real(DEVDP),allocatable :: crd(:,:)         ! geometry (3,natoms)
-    real(DEVDP)         :: energy
+    real(DEVDP)             :: energy
     real(DEVDP),allocatable :: dihedrals(:)     ! number of scanned CVs
-    logical             :: optimized
+    logical                 :: optimized
 end type GENPOINT
 
 integer                     :: NPoints      ! number of points
