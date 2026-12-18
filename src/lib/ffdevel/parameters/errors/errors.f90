@@ -344,8 +344,9 @@ end function ffdev_errors_sia_requested
 
 subroutine ffdev_errors_sia_summary()
 
-    use ffdev_sia_dat, only: SIA_SPECTRUM
+    use ffdev_sia_dat, only: SIA_SPECTRUM, sia_cache
     use ffdev_sia_analysis, only: ffdev_sia_compare
+    use ffdev_targetset_dat, only: nsets
 
     implicit none
     integer :: k,nb
@@ -354,7 +355,7 @@ subroutine ffdev_errors_sia_summary()
     real(DEVDP) :: scale,weight
 
     ! Collect only enabled physical penalties that produced SIA rows.
-    allocate(blocks(NumOfErrorFces))
+    allocate(blocks(NumOfErrorFces),sia_cache(nsets))
     nb = 0
     do k=1,NumOfErrorFces
         associate(err => ErrorFceList(k)%ErrFce)
@@ -393,6 +394,7 @@ subroutine ffdev_errors_sia_summary()
             blocks(nb)%weight = weight
         end associate
     end do
+    deallocate(sia_cache)
     call ffdev_sia_compare(blocks(:nb),fit)
     if( allocated(fit%sigma) ) call ffdev_errors_sia_regularization(blocks(1)%ids,fit)
     deallocate(blocks)
@@ -460,9 +462,7 @@ subroutine ffdev_errors_summary(logmode)
             do k=1,NumOfErrorFces
                 printsum = .false.
                 call ErrorFceList(k)%ErrFce%print_set_summary_errfce(sets(i),printsum)
-                printflag = printflag .or. printsum
-
-                if( .not. printflag ) cycle
+                if( .not. printsum ) cycle
 
                 write(DEV_OUT,*)
                 write(DEV_OUT,5) i

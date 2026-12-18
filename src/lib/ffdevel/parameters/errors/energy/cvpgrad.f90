@@ -207,7 +207,8 @@ end subroutine ffdev_err_cvpgrad_generalized
 
 subroutine ffdev_err_cvpgrad_print_cvs(geo,iset,igeo,mm)
 
-    use ffdev_geometry, only: GEOMETRY,ffdev_geometry_cv_value,ffdev_geometry_get_dihedral_deviation
+    use ffdev_geometry, only: GEOMETRY,ffdev_geometry_get_dihedral_deviation
+    use ffdev_restraints, only: ffdev_restraints_cv_value
 
     implicit none
     type(GEOMETRY),intent(in) :: geo
@@ -218,8 +219,8 @@ subroutine ffdev_err_cvpgrad_print_cvs(geo,iset,igeo,mm)
 
     do k=1,geo%nrst
         associate(rst => geo%rst(k),qm => geo%trg_cv_grad(k))
-            xqm = ffdev_geometry_cv_value(geo%trg_crd,rst)
-            xmm = ffdev_geometry_cv_value(geo%crd,rst)
+            xqm = ffdev_restraints_cv_value(geo%trg_crd,rst)
+            xmm = ffdev_restraints_cv_value(geo%crd,rst)
             delta = xmm-xqm
             if( rst%cvtype == 'D' ) delta = ffdev_geometry_get_dihedral_deviation(xmm,xqm)
             scale = merge(1.0d0,DEV_R2D,rst%cvtype == 'B')

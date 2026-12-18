@@ -34,6 +34,7 @@ type, extends(ErrorFceType) :: TypeEFTRMSD
         procedure   :: load_errfce              => ffdev_err_rmsd_ctrl
         procedure   :: set_title_errfce         => ffdev_err_rmsd_set_title
         procedure   :: calc_errfce              => ffdev_err_rmsd_error
+        procedure   :: print_sia_summary_errfce => ffdev_err_rmsd_sia
         procedure   :: print_set_summary_errfce => ffdev_err_rmsd_summary
 end type TypeEFTRMSD
 
@@ -140,6 +141,23 @@ subroutine ffdev_err_rmsd_error(err_item)
     end if
 
 end subroutine ffdev_err_rmsd_error
+
+! ==============================================================================
+! subroutine ffdev_err_rmsd_sia
+! ==============================================================================
+
+subroutine ffdev_err_rmsd_sia(err_item)
+
+    use ffdev_err_geometry_sia
+
+    implicit none
+    class(TypeEFTRMSD) :: err_item
+    ! --------------------------------------------------------------------------
+
+    call ffdev_err_geometry_sia_summary(err_item,SIA_RMSD,mw=err_item%MassWeighted)
+
+end subroutine ffdev_err_rmsd_sia
+
 
 ! ==============================================================================
 ! subroutine ffdev_err_rmsd_summary

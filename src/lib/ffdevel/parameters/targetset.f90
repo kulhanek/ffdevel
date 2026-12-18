@@ -508,6 +508,7 @@ subroutine ffdev_targetset_save_drvene(set,name)
 
     use ffdev_targetset_dat
     use ffdev_geometry
+    use ffdev_restraints
     use ffdev_utils
 
     implicit none
@@ -542,7 +543,7 @@ subroutine ffdev_targetset_save_drvene(set,name)
     do i=1,set%ngeos
         write(DEV_PROFILE,30,ADVANCE='NO') i
         if( nrst .eq. set%geo(i)%nrst ) then
-            call ffdev_geometry_get_rst_values(set%geo(i))
+            call ffdev_restraints_get_values(set%geo(i))
             do j=1,set%geo(i)%nrst
                 select case(trim(set%geo(i)%rst(j)%cvtype))
                     case('B')

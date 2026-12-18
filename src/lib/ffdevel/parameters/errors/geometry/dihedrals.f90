@@ -29,6 +29,7 @@ type, extends(ErrorFceType) :: TypeEFTDihedrals
         ! executive methods
         procedure   :: set_title_errfce         => ffdev_err_dihedrals_set_title
         procedure   :: calc_errfce              => ffdev_err_dihedrals_error
+        procedure   :: print_sia_summary_errfce => ffdev_err_dihedrals_sia
         procedure   :: print_individual_summary_errfce => ffdev_err_dihedrals_summary_targetset
         procedure   :: print_pts_summary_errfce => ffdev_err_dihedrals_summary
 end type TypeEFTDihedrals
@@ -104,6 +105,23 @@ subroutine ffdev_err_dihedrals_error(err_item)
     end if
 
 end subroutine ffdev_err_dihedrals_error
+
+! ==============================================================================
+! subroutine ffdev_err_dihedrals_sia
+! ==============================================================================
+
+subroutine ffdev_err_dihedrals_sia(err_item)
+
+    use ffdev_err_geometry_sia
+
+    implicit none
+    class(TypeEFTDihedrals) :: err_item
+    ! --------------------------------------------------------------------------
+
+    call ffdev_err_geometry_sia_summary(err_item,SIA_DIHEDRALS)
+
+end subroutine ffdev_err_dihedrals_sia
+
 
 ! ==============================================================================
 ! subroutine ffdev_err_dihedrals_summary_targetset

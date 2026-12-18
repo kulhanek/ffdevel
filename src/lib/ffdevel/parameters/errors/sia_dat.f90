@@ -43,39 +43,58 @@ end type
 ! ------------------------------------------------------------------------------
 
 type SIA_SPECTRUM
-    real(DEVDP),allocatable :: sigma(:)
-    real(DEVDP),allocatable :: vt(:,:)
-    real(DEVDP),allocatable :: sd(:)
-    real(DEVDP)             :: tol = 0.0d0
-    integer                 :: rank = 0
+    real(DEVDP),allocatable     :: sigma(:)
+    real(DEVDP),allocatable     :: vt(:,:)
+    real(DEVDP),allocatable     :: sd(:)
+    real(DEVDP)                 :: tol = 0.0d0
+    integer                     :: rank = 0
 end type
 
 ! ------------------------------------------------------------------------------
 
 type SIA_GAIN
-    integer                 :: rank_gain
-    integer                 :: base_rank
-    real(DEVDP)             :: base_condition
-    real(DEVDP)             :: emin_gain
+    integer                     :: rank_gain
+    integer                     :: base_rank
+    real(DEVDP)                 :: base_condition
+    real(DEVDP)                 :: emin_gain
     ! Negative values denote undefined metrics or unbounded uncertainties.
-    real(DEVDP)             :: logdet
-    real(DEVDP)             :: weakest
-    real(DEVDP)             :: complement
-    real(DEVDP)             :: redundancy
-    real(DEVDP),allocatable :: reduction(:)
+    real(DEVDP)                 :: logdet
+    real(DEVDP)                 :: weakest
+    real(DEVDP)                 :: complement
+    real(DEVDP)                 :: redundancy
+    real(DEVDP),allocatable     :: reduction(:)
 end type
 
 ! ------------------------------------------------------------------------------
 
 type SIA_TYPE
-    integer                 :: nrows = 0
-    integer,allocatable     :: ids(:)
-    integer,allocatable     :: column(:)
-    integer,allocatable     :: source(:,:)
-    real(DEVDP),allocatable :: jac(:,:)
-    logical                 :: negative_weight = .false.
-    logical                 :: numerical = .false.
+    logical                     :: relaxed = .false.
+    integer                     :: nrows = 0
+    integer,allocatable         :: ids(:)
+    integer,allocatable         :: column(:)
+    integer,allocatable         :: source(:,:)
+    real(DEVDP),allocatable     :: jac(:,:)
+    logical                     :: negative_weight = .false.
+    logical                     :: numerical = .false.
 end type
+
+! ------------------------------------------------------------------------------
+
+! Allocate lazily and release at the end of each SIA report.
+type SIA_RESPONSE
+    real(DEVDP),allocatable     :: dxdp(:,:)
+    integer                     :: info = 0
+end type SIA_RESPONSE
+
+! ------------------------------------------------------------------------------
+
+type SIA_SET
+    type(SIA_RESPONSE),allocatable :: geo(:)
+end type SIA_SET
+
+! ------------------------------------------------------------------------------
+
+type(SIA_SET),allocatable,public :: sia_cache(:)
 
 ! ------------------------------------------------------------------------------
 

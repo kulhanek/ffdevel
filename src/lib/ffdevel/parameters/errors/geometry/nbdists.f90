@@ -35,6 +35,7 @@ type, extends(ErrorFceType) :: TypeEFTNBDists
         procedure   :: load_errfce              => ffdev_err_nbdists_ctrl
         procedure   :: set_title_errfce         => ffdev_err_nbdists_set_title
         procedure   :: calc_errfce              => ffdev_err_nbdists_error
+        procedure   :: print_sia_summary_errfce => ffdev_err_nbdists_sia
         procedure   :: print_pts_summary_errfce => ffdev_err_nbdists_summary
 end type TypeEFTNBDists
 
@@ -164,6 +165,23 @@ subroutine ffdev_err_nbdists_error(err_item)
     end if
 
 end subroutine ffdev_err_nbdists_error
+
+! ==============================================================================
+! subroutine ffdev_err_nbdists_sia
+! ==============================================================================
+
+subroutine ffdev_err_nbdists_sia(err_item)
+
+    use ffdev_err_geometry_sia
+
+    implicit none
+    class(TypeEFTNBDists) :: err_item
+    ! --------------------------------------------------------------------------
+
+    call ffdev_err_geometry_sia_summary(err_item,SIA_NBDISTS,alpha=err_item%SWAlpha,position=err_item%SWPosition)
+
+end subroutine ffdev_err_nbdists_sia
+
 
 ! ==============================================================================
 ! subroutine ffdev_err_nbdists_summary

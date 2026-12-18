@@ -22,6 +22,7 @@ SET(FFDEVEL_SRC
 
         forcefield/geometry_dat.f90
         forcefield/geometry.f90
+        forcefield/restraints.f90
         forcefield/geometry_utils.f90
         forcefield/energy.f90
         forcefield/gradient.f90
@@ -43,6 +44,7 @@ SET(FFDEVEL_SRC
         parameters/errors/errors_control.f90
         parameters/errors/errors_utils.f90
 
+        parameters/errors/geometry/sia.f90
         parameters/errors/geometry/bonds.f90
         parameters/errors/geometry/angles.f90
         parameters/errors/geometry/dihedrals.f90

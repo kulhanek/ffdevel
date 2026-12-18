@@ -136,9 +136,9 @@ subroutine ffdev_errors_ctrl_create_errfce(errfce,errfcename)
         case('impropers')
             allocate(TypeEFTImpropers::errfce, stat = alloc_stat)
         case('nbdists')
-            allocate(TypeEFTImpropers::errfce, stat = alloc_stat)
+            allocate(TypeEFTNBDists::errfce, stat = alloc_stat)
         case('rmsd')
-            allocate(TypeEFTImpropers::errfce, stat = alloc_stat)
+            allocate(TypeEFTRMSD::errfce, stat = alloc_stat)
 
     ! energy based
         case('energy')

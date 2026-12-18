@@ -27,6 +27,7 @@ use ffdev_geometry_dat, only: GEOMETRY
 implicit none
 private
 public :: ffdev_sia_init, ffdev_sia_add_block, ffdev_sia_report
+public :: ffdev_sia_geometry_response, ffdev_sia_geometry_block
 public :: ffdev_sia_energy_row, ffdev_sia_gradient_block
 
 contains
@@ -95,11 +96,12 @@ end subroutine ffdev_sia_energy_row
 ! The populated matrix is jac(1:nrows,:) and source holds set, geometry, component.
 ! ==============================================================================
 
-subroutine ffdev_sia_add_block(sia,block,iset,igeo)
+subroutine ffdev_sia_add_block(sia,block,iset,igeo,folded)
 
     type(SIA_TYPE),intent(inout)    :: sia
     real(DEVDP),intent(in)          :: block(:,:)
     integer,intent(in)              :: iset,igeo
+    logical,optional,intent(in)     :: folded
     ! --------------------------------------------
     integer                         :: first,last,k,col,capacity
     real(DEVDP),allocatable         :: tmp(:,:)
@@ -124,6 +126,13 @@ subroutine ffdev_sia_add_block(sia,block,iset,igeo)
     do k=first,last
         sia%source(:,k) = [iset,igeo,k-first+1]
     end do
+    if( present(folded) ) then
+        if( folded ) then
+            sia%jac(first:last,:) = block
+            sia%nrows = last
+            return
+        end if
+    end if
     sia%jac(first:last,:) = 0.0d0
     do k=1,size(sia%column)
         col = sia%column(k)
@@ -183,6 +192,161 @@ subroutine ffdev_sia_gradient_block(sia,top,geo,iset,igeo,denom,basis,transform)
 end subroutine ffdev_sia_gradient_block
 
 ! ==============================================================================
+! subroutine ffdev_sia_geometry_response
+! Differentiate the stationarity condition of the restrained minimum.
+! Solve H dx/dp = -d(grad E)/dp in the space of internal displacements.
+! Positive info identifies an undefined restraint. Negative info indicates
+! insufficient atoms (-1), failed diagonalization (-2), negative curvature
+! (-3) or absence of positive modes (-4).
+! ==============================================================================
+
+subroutine ffdev_sia_geometry_response(sia,top,geo,response,info)
+
+    use ffdev_hessian, only: ffdev_hessian_all
+    use ffdev_restraints, only: ffdev_restraints_get_hessian
+    use ffdev_gradient, only: ffdev_gradient_pgrad
+    use ffdev_utils, only: vcross
+
+    type(SIA_TYPE),intent(in)               :: sia
+    type(TOPOLOGY)                          :: top
+    type(GEOMETRY),intent(in)               :: geo
+    real(DEVDP),allocatable,intent(out)     :: response(:,:)
+    integer,intent(out)                     :: info
+    ! --------------------------------------------
+    type(GEOMETRY)                          :: tmp
+    integer                                 :: i,j,k,n,m,nrigid,col,first
+    real(DEVDP)                             :: center(3),axis(3),length,tol
+    real(DEVDP),allocatable                 :: rst(:,:,:,:),h(:,:),rigid(:,:),v(:),e(:),work(:)
+    real(DEVDP),allocatable                 :: mixed(:,:),rhs(:,:),modes(:,:)
+    integer,allocatable                     :: iwork(:)
+    ! --------------------------------------------------------------------------
+
+    m = geo%natoms
+    n = 3*m
+    info = -1
+    if( m < 2 ) return
+
+    ! Keep energies, gradients and any stored normal modes of geo intact.
+    allocate(h(n,n))
+    if( geo%nrst > 0 ) then
+        allocate(rst(3,m,3,m))
+        call ffdev_restraints_get_hessian(geo,rst,info)
+        if( info /= 0 ) return
+        h = reshape(rst,[n,n])
+        deallocate(rst)
+    else
+        h = 0.0d0
+    end if
+    tmp%natoms = m
+    tmp%crd => geo%crd
+    allocate(tmp%grd(3,m),tmp%hess(3,m,3,m))
+    call ffdev_hessian_all(top,tmp)
+    h = h+reshape(tmp%hess,[n,n])
+    deallocate(tmp%grd,tmp%hess)
+
+    ! Project out translations and rotations explicitly. A linear molecule
+    ! has only two independent rotations. Residual gradients at a finite
+    ! optimization tolerance can otherwise shift the rotational eigenvalues.
+    allocate(rigid(n,6),v(n))
+    center = sum(geo%crd,dim=2)/m
+    rigid = 0.0d0
+    do i=1,3
+        rigid(i:n:3,i) = 1.0d0/sqrt(real(m,DEVDP))
+    end do
+    nrigid = 3
+    do i=1,3
+        axis = 0.0d0
+        axis(i) = 1.0d0
+        do j=1,m
+            v(3*j-2:3*j) = vcross(axis,geo%crd(:,j)-center)
+        end do
+        length = norm2(v)
+        do j=1,nrigid
+            v = v-dot_product(v,rigid(:,j))*rigid(:,j)
+        end do
+        if( norm2(v) <= sqrt(epsilon(length))*length ) cycle
+        nrigid = nrigid+1
+        rigid(:,nrigid) = v/norm2(v)
+    end do
+    do i=1,nrigid
+        v = matmul(h,rigid(:,i))
+        do j=1,n
+            h(:,j) = h(:,j)-v*rigid(j,i)
+        end do
+        v = matmul(transpose(h),rigid(:,i))
+        do j=1,n
+            h(:,j) = h(:,j)-rigid(:,i)*v(j)
+        end do
+    end do
+
+    allocate(e(n),work(1+6*n+2*n*n),iwork(3+5*n))
+    call dsyevd('V','L',n,h,n,e,work,size(work),iwork,size(iwork),info)
+    if( info /= 0 ) then
+        info = -2
+        return
+    end if
+    deallocate(work,iwork)
+    tol = sqrt(epsilon(1.0d0))*maxval(abs(e))
+    if( e(1) < -tol ) then
+        info = -3
+        return
+    end if
+    first = count(e <= tol)+1
+    if( first > n ) then
+        info = -4
+        return
+    end if
+    if( first > nrigid+1 ) write(DEV_OUT,'(a,i0)') '# Additional null modes excluded from geometry response = ',first-1-nrigid
+
+    ! Fold parameter identities before solving. Only independent columns
+    ! are retained in the response shared by the geometry penalties.
+    allocate(mixed(n,size(sia%column)),rhs(n,size(sia%ids)))
+    call ffdev_gradient_pgrad(top,geo,mixed)
+    rhs = 0.0d0
+    do k=1,size(sia%column)
+        col = sia%column(k)
+        if( col > 0 ) rhs(:,col) = rhs(:,col)-mixed(:,k)
+    end do
+    allocate(modes(n-first+1,size(sia%ids)))
+    modes = matmul(transpose(h(:,first:)),rhs)
+    do k=1,size(sia%ids)
+        modes(:,k) = modes(:,k)/e(first:)
+    end do
+    response = matmul(h(:,first:),modes)
+
+end subroutine ffdev_sia_geometry_response
+
+! ==============================================================================
+! subroutine ffdev_sia_geometry_block
+! Transform relaxed Cartesian derivatives to weighted observation rows.
+! A phase used as an improper target also contributes a direct derivative.
+! ==============================================================================
+
+subroutine ffdev_sia_geometry_block(sia,response,jac,weight,iset,igeo,phase)
+
+    type(SIA_TYPE),intent(inout)    :: sia
+    real(DEVDP),intent(in)          :: response(:,:),jac(:,:),weight
+    integer,intent(in)              :: iset,igeo
+    integer,optional,intent(in)     :: phase(:)
+    ! --------------------------------------------
+    real(DEVDP),allocatable         :: block(:,:)
+    integer                         :: i,col
+    ! --------------------------------------------------------------------------
+
+    allocate(block(size(jac,1),size(response,2)))
+    block = matmul(jac,response)
+    if( present(phase) ) then
+        do i=1,size(phase)
+            if( phase(i) <= 0 ) cycle
+            col = sia%column(phase(i))
+            if( col > 0 ) block(i,col) = block(i,col)-DEV_R2D
+        end do
+    end if
+    call ffdev_sia_add_block(sia,sqrt(weight)*block,iset,igeo,folded=.true.)
+
+end subroutine ffdev_sia_geometry_block
+
+! ==============================================================================
 ! subroutine ffdev_sia_report
 ! ==============================================================================
 
@@ -203,7 +367,14 @@ subroutine ffdev_sia_report(sia,title,normalizer,print_matrix,summary)
     ! --------------------------------------------------------------------------
 
     write(DEV_OUT,'(/,3a)') '# ',trim(title),' sensitivity and identifiability analysis (SIA)'
-    write(DEV_OUT,'(a)') '# Fixed coordinates, solvent derivatives omitted. Overall penalty weight excluded.'
+    if( sia%relaxed ) then
+        write(DEV_OUT,'(a)') '# Optimized coordinates, including restraints. Overall penalty weight excluded.'
+        write(DEV_OUT,'(a)') '# Mixed derivatives by central differences (h = 1e-5 Angstrom).'
+        write(DEV_OUT,'(a)') '# Solvent parameter derivatives omitted.'
+        write(DEV_OUT,'(a)') '# Hessian cutoff = sqrt(epsilon) times largest absolute eigenvalue.'
+    else
+        write(DEV_OUT,'(a)') '# Fixed coordinates, solvent derivatives omitted. Overall penalty weight excluded.'
+    end if
     m = sia%nrows
     n = size(sia%ids)
     if( n == 0 ) then
@@ -219,7 +390,7 @@ subroutine ffdev_sia_report(sia,title,normalizer,print_matrix,summary)
         return
     end if
 
-    if( sia%numerical ) then
+    if( sia%numerical .and. .not. sia%relaxed ) then
         write(DEV_OUT,'(a)') '# Central coordinate differences (h = 1e-5 Angstrom). Projection noise cutoff = sqrt(epsilon).'
     end if
     ! LAPACK overwrites its input. Keep the unnormalized rows reusable.

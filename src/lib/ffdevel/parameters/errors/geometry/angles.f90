@@ -34,6 +34,7 @@ type, extends(ErrorFceType) :: TypeEFTAngles
         procedure   :: load_errfce              => ffdev_err_angles_ctrl
         procedure   :: set_title_errfce         => ffdev_err_angles_set_title
         procedure   :: calc_errfce              => ffdev_err_angles_error
+        procedure   :: print_sia_summary_errfce => ffdev_err_angles_sia
         procedure   :: print_individual_summary_errfce => ffdev_err_angles_summary_targetset
         procedure   :: print_pts_summary_errfce => ffdev_err_angles_summary
 end type TypeEFTAngles
@@ -154,6 +155,23 @@ subroutine ffdev_err_angles_error(err_item)
     end if
 
 end subroutine ffdev_err_angles_error
+
+! ==============================================================================
+! subroutine ffdev_err_angles_sia
+! ==============================================================================
+
+subroutine ffdev_err_angles_sia(err_item)
+
+    use ffdev_err_geometry_sia
+
+    implicit none
+    class(TypeEFTAngles) :: err_item
+    ! --------------------------------------------------------------------------
+
+    call ffdev_err_geometry_sia_summary(err_item,SIA_ANGLES,bweight=err_item%BoltzmannWeights)
+
+end subroutine ffdev_err_angles_sia
+
 
 ! ==============================================================================
 ! subroutine ffdev_err_angles_summary_targetset
