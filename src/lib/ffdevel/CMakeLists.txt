@@ -63,9 +63,7 @@ SET(FFDEVEL_SRC
         parameters/errors/params/bond_r0.f90
         parameters/errors/params/angle_a0.f90
 
-#        parameters/errors/pacpnl_dat.f90
-#        parameters/errors/pacpnl.f90
-#        parameters/errors/pacpnl_control.f90
+        parameters/errors/nonbnd/pacpnl.f90
 #        parameters/errors/zerograd_dat.f90
 #        parameters/errors/zerograd.f90
 #        parameters/errors/zerograd_control.f90

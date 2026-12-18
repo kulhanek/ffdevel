@@ -20,221 +20,177 @@ module ffdev_err_pacpnl
 use ffdev_constants
 use ffdev_variables
 
+use ffdev_errors_dat
+
+implicit none
+private
+public :: TypeEFTPACPnl
+
+type, extends(ErrorFceType) :: TypeEFTPACPnl
+    real(DEVDP) :: Temperature
+    contains
+        procedure :: init_errfce                     => ffdev_err_pacpnl_init
+        procedure :: load_errfce                     => ffdev_err_pacpnl_ctrl
+        procedure :: set_title_errfce                => ffdev_err_pacpnl_set_title
+        procedure :: calc_errfce                     => ffdev_err_pacpnl_error
+        procedure :: print_individual_summary_errfce => ffdev_err_pacpnl_summary
+        procedure :: print_pts_summary_errfce        => ffdev_err_pacpnl_pts
+end type TypeEFTPACPnl
+
 contains
 
-! ==============================================================================
-! subroutine ffdev_err_pacpnl_init
-! ==============================================================================
+subroutine ffdev_err_pacpnl_init(err_item)
+    class(TypeEFTPACPnl) :: err_item
 
-subroutine ffdev_err_pacpnl_init
-
-    use ffdev_err_pacpnl_dat
-    use ffdev_errors_dat
-
-    implicit none
-    ! --------------------------------------------------------------------------
-
-    EnablePACPnlError        = .false.
-    PrintPACPnlErrorSummary  = .false.
-    PACPnlErrorWeight        = 1.0
-    PACPnlFce                = CHRG_PNL_QUADRATIC
-    PACPnlErrorTempFactor    = 0.0
-
+    call err_item%ErrorFceType%init_errfce()
+    err_item%Temperature = 0.0d0
 end subroutine ffdev_err_pacpnl_init
 
-! ==============================================================================
-! subroutine ffdev_err_pacpnl_error
-! ==============================================================================
+! ------------------------------------------------------------------------------
 
-subroutine ffdev_err_pacpnl_error(error)
+subroutine ffdev_err_pacpnl_ctrl(err_item,fin)
+    use prmfile
 
-    use ffdev_targetset
-    use ffdev_targetset_dat
-    use ffdev_utils
-    use ffdev_geometry
-    use ffdev_errors_dat
-    use ffdev_err_pacpnl_dat
+    class(TypeEFTPACPnl) :: err_item
+    type(PRMFILE_TYPE)   :: fin
 
-    implicit none
-    type(FFERROR_TYPE)  :: error
-    ! --------------------------------------------
-    integer             :: i,j,k
-    real(DEVDP)         :: diff,totw,tote,w,molerr
-    ! --------------------------------------------------------------------------
-
-    error%pacpnl = 0.0d0
-
-    tote = 0.0d0
-    totw = 0.0d0
-
-    do i=1,nsets
-        do j=1,sets(i)%ngeos
-            if( .not. sets(i)%geo(j)%sup_chrg_loaded ) cycle
-            w = 1.0d0
-            if( (PACPnlErrorTempFactor .gt. 0) .and. sets(i)%geo(j)%trg_ene_loaded ) then
-                w = exp(-sets(i)%geo(j)%trg_energy/(PACPnlErrorTempFactor*DEV_Rgas))
-            end if
-            molerr = 0.0
-            do k=1,sets(i)%top%natoms
-                select case(PACPnlFce)
-                    case(CHRG_PNL_QUADRATIC)
-                        diff = sets(i)%top%atoms(k)%charge - sets(i)%geo(j)%sup_chrg(k)
-                        molerr = molerr + diff**2
-                    case default
-                        call ffdev_utils_exit(DEV_ERR,1,'Not implemented in ffdev_err_pacpnl_error!')
-                end select
-            end do
-            if( sets(i)%top%natoms .gt. 0 ) then
-                tote = tote + w*sqrt(molerr/real(sets(i)%top%natoms,DEVDP))
-                totw = totw + w
-            end if
-        end do
-    end do
-
-    if( totw .gt. 0.0d0 ) then
-        error%pacpnl = tote/totw
+    call err_item%ErrorFceType%load_errfce(fin)
+    if( prmfile_get_real8_by_key(fin,'temp',err_item%Temperature) ) then
+        write(DEV_OUT,140) err_item%Temperature
+    else
+        write(DEV_OUT,145) err_item%Temperature
     end if
 
+140 format('Boltzmann weighting per mol (temp)     = ',f21.8)
+145 format('Boltzmann weighting per mol (temp)     = ',f21.8,'         (default)')
+end subroutine ffdev_err_pacpnl_ctrl
+
+! ------------------------------------------------------------------------------
+
+subroutine ffdev_err_pacpnl_set_title(err_item)
+    class(TypeEFTPACPnl) :: err_item
+
+    err_item%Title = 'pacpnl'
+end subroutine ffdev_err_pacpnl_set_title
+
+! ------------------------------------------------------------------------------
+
+subroutine ffdev_err_pacpnl_error(err_item)
+    class(TypeEFTPACPnl) :: err_item
+
+    call evaluate_pacpnl(err_item,.false.)
 end subroutine ffdev_err_pacpnl_error
 
-! ==============================================================================
-! subroutine ffdev_err_pacpnl_summary
-! ==============================================================================
+! ------------------------------------------------------------------------------
 
-subroutine ffdev_err_pacpnl_summary
+subroutine ffdev_err_pacpnl_summary(err_item)
+    class(TypeEFTPACPnl) :: err_item
 
-    use ffdev_targetset_dat
-    use ffdev_geometry
-    use ffdev_err_pacpnl_dat
-    use ffdev_utils
-
-    implicit none
-    integer         :: i,j,k
-    logical         :: printsum
-    real(DEVDP)     :: pnl, diff, w, molerr, tote, totw, maxv, minv
-    ! --------------------------------------------------------------------------
-
-    printsum = .false.
-    do i=1,nsets
-        do j=1,sets(i)%ngeos
-            if( .not. sets(i)%geo(j)%sup_chrg_loaded ) cycle
-            printsum = .true.
-            exit
-        end do
-    end do
-
-    write(DEV_OUT,*)
-    write(DEV_OUT,5)
-    write(DEV_OUT,110)
-    write(DEV_OUT,120)
-
-    tote = 0.0d0
-    totw = 0.0d0
-
-    do i=1,nsets
-        printsum = .false.
-        do j=1,sets(i)%ngeos
-            if( .not. sets(i)%geo(j)%sup_chrg_loaded ) cycle
-            w = 1.0d0
-            if( (PACPnlErrorTempFactor .gt. 0) .and. sets(i)%geo(j)%trg_ene_loaded ) then
-                w = exp(-sets(i)%geo(j)%trg_energy/(PACPnlErrorTempFactor*DEV_Rgas))
-            end if
-            molerr = 0.0
-            do k=1,sets(i)%top%natoms
-                select case(PACPnlFce)
-                    case(CHRG_PNL_QUADRATIC)
-                        diff = sets(i)%top%atoms(k)%charge - sets(i)%geo(j)%sup_chrg(k)
-                        molerr = molerr + diff**2
-                    case default
-                        call ffdev_utils_exit(DEV_ERR,1,'Not implemented in ffdev_err_pacpnl_error!')
-                end select
-            end do
-
-            pnl = 0.0d0
-            if( sets(i)%top%natoms .gt. 0 ) then
-                pnl = sqrt(molerr/real(sets(i)%top%natoms,DEVDP))
-                tote = tote + w*pnl
-                totw = totw + w
-                printsum = .true.
-                write(DEV_OUT,130) i,j,w,pnl
-            end if
-
-        end do
-        if( printsum ) write(DEV_OUT,120)
-    end do
-
-    if( totw .gt. 0.0d0 ) then
-        tote = tote/totw
-    end if
-
-    write(DEV_OUT,140) tote
-    write(DEV_OUT,150) tote*PACPnlErrorWeight
-
-! ----------------------------
-
-    write(DEV_OUT,*)
-    write(DEV_OUT,6)
-
-    do i=1,nsets
-        do j=1,sets(i)%ngeos
-            if( .not. sets(i)%geo(j)%sup_chrg_loaded ) cycle
-
-            write(DEV_OUT,*)
-            write(DEV_OUT,7) i,j
-
-            write(DEV_OUT,10)
-            write(DEV_OUT,20)
-
-            maxv = 0.0d0
-            minv = 0.0d0
-
-            do k=1,sets(i)%top%natoms
-                diff = sets(i)%geo(j)%sup_chrg(k) - sets(i)%top%atoms(k)%charge
-
-                write(DEV_OUT,30) k, sets(i)%top%atoms(k)%name, sets(i)%top%atom_types(sets(i)%top%atoms(k)%typeid)%name, &
-                        sets(i)%top%atoms(k)%symmclass, &
-                        sets(i)%top%atoms(k)%charge, sets(i)%geo(j)%sup_chrg(k), diff
-
-                if( k .eq. 1 ) then
-                    maxv = diff
-                    minv = diff
-                end if
-                if( maxv .lt. diff ) then
-                    maxv = diff
-                end if
-                if( minv .gt. diff ) then
-                    minv = diff
-                end if
-            end do
-
-            write(DEV_OUT,20)
-            write(DEV_OUT,60) minv
-            write(DEV_OUT,70) maxv
-
-        end do
-    end do
-
-  5 format('# Partial Atomic Charge Penalties')
-  6 format('# Partial Atomic Charge Summaries Per molecules')
-
-110 format('# SET  GeoID Weight    Penalty')
-120 format('# --- ------ ------ ----------')
-130 format(I5,1X,I6,1X,F6.4,1X,F10.4)
-140 format('# Final error (weighted per geometry) =  ',F10.3)
-150 format('# Final error (all weights)           =  ',F10.3)
-
-  7 format('== [SET ',I5.5,']/[GEO ',I6.6,'] ====================================================')
-
- 10 format('# Atom  Name  Type SymmClass  TopCharge  GeoCharge Difference')
- 20 format('# ---- ------ ---- --------- ---------- ---------- ----------')
- 30 format(I6,1X,A6,1X,A4,1X,I9,1X,F10.4,1X,F10.4,1X,F10.4,1X,F10.4,1X,F10.4)
- 60 format('# Min difference       =                           ',F10.4)
- 70 format('# Max difference       =                           ',F10.4)
-
+    if( .not. err_item%PrintSummary ) return
+    call evaluate_pacpnl(err_item,.true.)
 end subroutine ffdev_err_pacpnl_summary
 
 ! ------------------------------------------------------------------------------
 
+subroutine evaluate_pacpnl(err_item,print_rows)
+    use ffdev_targetset_dat, only: sets, nsets
+
+    class(TypeEFTPACPnl) :: err_item
+    logical, intent(in)  :: print_rows
+    integer              :: i,j,k
+    real(DEVDP)          :: diff,pnl,w,tote,totw
+
+    if( print_rows ) then
+        write(DEV_OUT,*)
+        write(DEV_OUT,5)
+        write(DEV_OUT,110)
+        write(DEV_OUT,120)
+    end if
+
+    ! Average the RMS charge differences per geometry, giving each molecule
+    ! equal weight unless a Boltzmann temperature and target energy are available.
+    tote = 0.0d0
+    totw = 0.0d0
+    do i=1,nsets
+        if( sets(i)%top%natoms <= 0 ) cycle
+        do j=1,sets(i)%ngeos
+            associate(top => sets(i)%top, geo => sets(i)%geo(j))
+                if( .not. geo%sup_chrg_loaded ) cycle
+                w = 1.0d0
+                if( err_item%Temperature > 0.0d0 .and. geo%trg_ene_loaded ) then
+                    w = exp(-geo%trg_energy/(err_item%Temperature*DEV_Rgas))
+                end if
+                pnl = 0.0d0
+                do k=1,top%natoms
+                    diff = top%atoms(k)%charge - geo%sup_chrg(k)
+                    pnl = pnl + diff**2
+                end do
+                pnl = sqrt(pnl/real(top%natoms,DEVDP))
+                tote = tote + w*pnl
+                totw = totw + w
+                if( print_rows ) write(DEV_OUT,130) i,j,w,pnl
+            end associate
+        end do
+    end do
+
+    err_item%RepValue = 0.0d0
+    if( totw > 0.0d0 ) err_item%RepValue = tote/totw
+    if( print_rows ) then
+        write(DEV_OUT,120)
+        write(DEV_OUT,140) err_item%RepValue
+    end if
+
+  5 format('# Partial Atomic Charge Penalties')
+110 format('# SET  GeoID Weight    Penalty')
+120 format('# --- ------ ------ ----------')
+130 format(I5,1X,I6,1X,F6.4,1X,F10.4)
+140 format('# Final error (weighted per geometry) =  ',F10.3)
+end subroutine evaluate_pacpnl
+
+! ------------------------------------------------------------------------------
+
+subroutine ffdev_err_pacpnl_pts(err_item,top,geo,printsum)
+    use ffdev_topology_dat, only: TOPOLOGY
+    use ffdev_geometry_dat, only: GEOMETRY
+
+    class(TypeEFTPACPnl) :: err_item
+    type(TOPOLOGY)       :: top
+    type(GEOMETRY)       :: geo
+    logical              :: printsum
+    integer              :: k
+    real(DEVDP)          :: diff,minv,maxv
+
+    if( .not. err_item%PrintSummary ) return
+    if( .not. geo%sup_chrg_loaded .or. top%natoms <= 0 ) return
+    if( .not. printsum ) then
+        printsum = .true.
+        return
+    end if
+
+    write(DEV_OUT,*)
+    write(DEV_OUT,10)
+    write(DEV_OUT,20)
+    minv = huge(minv)
+    maxv = -huge(maxv)
+    do k=1,top%natoms
+        associate(atom => top%atoms(k))
+            diff = geo%sup_chrg(k) - atom%charge
+            write(DEV_OUT,30) k,atom%name,top%atom_types(atom%typeid)%name,atom%symmclass, &
+                              atom%charge,geo%sup_chrg(k),diff
+            minv = min(minv,diff)
+            maxv = max(maxv,diff)
+        end associate
+    end do
+    write(DEV_OUT,20)
+    write(DEV_OUT,60) minv
+    write(DEV_OUT,70) maxv
+
+ 10 format('# Atom  Name  Type SymmClass  TopCharge  GeoCharge Difference')
+ 20 format('# ---- ------ ---- --------- ---------- ---------- ----------')
+ 30 format(I6,1X,A6,1X,A4,1X,I9,1X,F10.4,1X,F10.4,1X,F10.4)
+ 60 format('# Min difference       =                           ',F10.4)
+ 70 format('# Max difference       =                           ',F10.4)
+
+end subroutine ffdev_err_pacpnl_pts
+
 end module ffdev_err_pacpnl
-
-

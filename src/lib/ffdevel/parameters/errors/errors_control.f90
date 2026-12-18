@@ -117,6 +117,7 @@ subroutine ffdev_errors_ctrl_create_errfce(errfce,errfcename)
     use ffdev_err_l2reg
     use ffdev_err_bond_r0
     use ffdev_err_angle_a0
+    use ffdev_err_pacpnl
 
     implicit none
     class(ErrorFceType),pointer :: errfce
@@ -161,6 +162,8 @@ subroutine ffdev_errors_ctrl_create_errfce(errfce,errfcename)
             allocate(TypeEFTBondR0::errfce, stat = alloc_stat)
         case('angle_a0')
             allocate(TypeEFTAngleA0::errfce, stat = alloc_stat)
+        case('pacpnl')
+            allocate(TypeEFTPACPnl::errfce, stat = alloc_stat)
 
     ! not found
         case default
