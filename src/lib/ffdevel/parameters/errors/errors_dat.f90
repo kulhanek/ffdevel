@@ -18,6 +18,7 @@
 
 module ffdev_errors_dat
 
+use ffdev_sia_dat, only: SIA_BLOCK
 use ffdev_constants
 use ffdev_variables
 
@@ -37,11 +38,15 @@ type ErrorFceType
     ! setup
     logical                     :: Enabled      ! enable the error as the part of the optimized objective function
     logical                     :: PrintSummary ! print error summary
+    logical                     :: SIA          ! Sensitivity and Identifiability Analysis
+    logical                     :: PrintSIAMatrix = .false.  ! print sensitivity matrix rows
     logical                     :: OnlyFFOpt    ! consider items that are related to optimized parameters
     real(DEVDP)                 :: ScaleFac     ! scale factor
     real(DEVDP)                 :: Weight       ! weight of error function
 
+
     ! calculated
+    type(SIA_BLOCK)             :: SIAInfo      ! compact sensitivity rows for the current summary
     character(MAX_TITLE)        :: Title        ! short description
 
     ! values
@@ -60,9 +65,15 @@ type ErrorFceType
         procedure               :: print_individual_summary_errfce
         procedure               :: print_set_summary_errfce
         procedure               :: print_pts_summary_errfce
+        procedure               :: print_sia_summary_errfce
 end type ErrorFceType
 
 ! ------------------------------------------------------------------------------
+
+type,extends(ErrorFceType) :: RegularizationType
+    integer :: Realm
+    integer :: Order
+end type RegularizationType
 
 type ErrorFcePointer
     class(ErrorFceType),pointer   :: ErrFce
@@ -106,6 +117,8 @@ subroutine init_errfce(err_item)
 
     err_item%Enabled        = .false.
     err_item%PrintSummary   = .false.
+    err_item%SIA            = .false.
+    err_item%PrintSIAMatrix = .false.
     err_item%OnlyFFOpt      = .false.
     err_item%ScaleFac       = 1.0d0
     err_item%Weight         = 1.0d0
@@ -139,9 +152,19 @@ subroutine load_errfce(err_item,fin)
         write(DEV_OUT,115) prmfile_onoff(err_item%Enabled)
     end if
     if( prmfile_get_logical_by_key(fin,'summary', err_item%PrintSummary)) then
-        write(DEV_OUT,130) prmfile_onoff( err_item%PrintSummary)
+        write(DEV_OUT,130) prmfile_onoff(err_item%PrintSummary)
     else
-        write(DEV_OUT,135) prmfile_onoff( err_item%PrintSummary)
+        write(DEV_OUT,135) prmfile_onoff(err_item%PrintSummary)
+    end if
+    if( prmfile_get_logical_by_key(fin,'sia', err_item%SIA)) then
+        write(DEV_OUT,180) prmfile_onoff(err_item%SIA)
+    else
+        write(DEV_OUT,185) prmfile_onoff(err_item%SIA)
+    end if
+    if( prmfile_get_logical_by_key(fin,'sia_matrix', err_item%PrintSIAMatrix)) then
+        write(DEV_OUT,190) prmfile_onoff(err_item%PrintSIAMatrix)
+    else
+        write(DEV_OUT,195) prmfile_onoff(err_item%PrintSIAMatrix)
     end if
     if( prmfile_get_real8_by_key(fin,'scale_fac', err_item%ScaleFac)) then
         write(DEV_OUT,150) err_item%ScaleFac
@@ -195,7 +218,10 @@ subroutine load_errfce(err_item,fin)
 165  format ('Error mode (mode)                      = ',a12,'                  (default)')
 140  format ('Only FFopt related (onlyffopt)         = ',a12)
 145  format ('Only FFopt related (onlyffopt)         = ',a12,'                  (default)')
-
+180  format ('Sensitivity and Identifiability (sia)  = ',a12)
+185  format ('Sensitivity and Identifiability (sia)  = ',a12,'                  (default)')
+190  format ('Print sensitivity matrix (sia_matrix)  = ',a12)
+195  format ('Print sensitivity matrix (sia_matrix)  = ',a12,'                  (default)')
 
 end subroutine load_errfce
 
@@ -222,7 +248,7 @@ logical function is_required(err_item,opt_only)
     class(ErrorFceType),intent(in) :: err_item
     logical,intent(in)             :: opt_only
 
-    is_required = err_item%Enabled .or. (.not. opt_only .and. err_item%PrintSummary)
+    is_required = err_item%Enabled .or. (.not. opt_only .and. (err_item%PrintSummary .or. err_item%SIA))
 
 end function is_required
 
@@ -272,6 +298,11 @@ end subroutine print_individual_summary_errfce
 
 !===============================================================================
 ! Subroutine:  print_set_summary_errfce
+!
+! printsum on entry   Mode    Action
+! .false.             Query   Set printsum to .true. if a summary is available.
+!                             Otherwise leave it .false. Return without printing.
+! .true.              Print   Print the summary if available.
 !===============================================================================
 
 subroutine print_set_summary_errfce(err_item,set,printsum)
@@ -293,6 +324,11 @@ end subroutine print_set_summary_errfce
 
 !===============================================================================
 ! Subroutine:  print_pts_summary_errfce
+!
+! printsum on entry   Mode    Action
+! .false.             Query   Set printsum to .true. if a summary is available.
+!                             Otherwise leave it .false. Return without printing.
+! .true.              Print   Print the summary if available.
 !===============================================================================
 
 subroutine print_pts_summary_errfce(err_item,top,geo,printsum)
@@ -314,6 +350,19 @@ subroutine print_pts_summary_errfce(err_item,top,geo,printsum)
     ignored_arg__ = printsum .eqv. printsum
 
 end subroutine print_pts_summary_errfce
+
+!===============================================================================
+! Subroutine:  print_sia_summary_errfce
+!===============================================================================
+
+subroutine print_sia_summary_errfce(err_item)
+
+    implicit none
+    class(ErrorFceType) :: err_item
+
+    ignored_arg__ = same_type_as(err_item,err_item)
+
+end subroutine print_sia_summary_errfce
 
 ! ------------------------------------------------------------------------------
 

@@ -24,6 +24,8 @@ use ffdev_errors_dat
 
 !===============================================================================
 
+private :: energy_observation, energy_sia
+
 type, extends(ErrorFceType) :: TypeEFTEnergy
 
     integer         :: EnergyErrorMode
@@ -40,6 +42,7 @@ type, extends(ErrorFceType) :: TypeEFTEnergy
         procedure   :: setup_domains_errfce     => ffdev_err_energy_setup_domains_errfce
         procedure   :: calc_errfce              => ffdev_err_energy_error
         procedure   :: print_individual_summary_errfce => ffdev_err_energy_summary
+        procedure   :: print_sia_summary_errfce         => energy_sia
 end type TypeEFTEnergy
 
 contains
@@ -170,14 +173,13 @@ subroutine ffdev_err_energy_error(err_item)
     implicit none
     class(TypeEFTEnergy)    :: err_item
     ! --------------------------------------------
-    integer                 :: i,j,nene
+    integer                 :: i,j
     real(DEVDP)             :: err,seterrene,totw
     ! --------------------------------------------------------------------------
 
     err_item%RepValue = 0.0d0
 
     seterrene = 0.0
-    nene = 0
     totw = 0
 
     do i=1,nsets
@@ -186,45 +188,19 @@ subroutine ffdev_err_energy_error(err_item)
         if( sets(i)%isref ) cycle
 
         do j=1,sets(i)%ngeos
-            ! ------------------------------------------------------------------
-            if( .not. sets(i)%geo(j)%trg_ene_loaded ) cycle
-            if( .not. sets(i)%geo(j)%trg_crd_optimized ) then
-                ! geometry optimized - but with error - skip
-                if( sets(i)%geo(j)%trg_crd_optfailed ) cycle
-            end if
-
-            ! filters
-            if( err_item%EnableMaxFilter ) then
-                if( sets(i)%geo(j)%trg_energy .gt. err_item%MaxTargetEnergy ) cycle
-            end if
-            if( err_item%EnableMinFilter ) then
-                if( sets(i)%geo(j)%trg_energy .lt. err_item%MinTargetEnergy ) cycle
-            end if
-
-            select case(err_item%EnergyErrorMode)
-                case(EE_ABS)
-                    nene = nene + 1
-                    err = sets(i)%geo(j)%total_ene - sets(i)%geo(j)%trg_energy
-                    seterrene = seterrene + sets(i)%geo(j)%weight * err**2
-                    totw = totw + sets(i)%geo(j)%weight
-                case(EE_REL)
-                    if( sets(i)%geo(j)%trg_energy .gt. 0 ) then
-                        nene = nene + 1
-                        err = (sets(i)%geo(j)%total_ene - sets(i)%geo(j)%trg_energy) / &
-                              sets(i)%geo(j)%trg_energy
-                        seterrene = seterrene + sets(i)%geo(j)%weight * err**2
-                        totw = totw + sets(i)%geo(j)%weight
-                    end if
-                case(EE_LOG)
-                    if( (sets(i)%geo(j)%total_ene .gt. 0) .and. &
-                        (sets(i)%geo(j)%trg_energy .gt. 0) ) then
-                        nene = nene + 1
-                        err = log(sets(i)%geo(j)%total_ene) - log(sets(i)%geo(j)%trg_energy)
-                        seterrene = seterrene + sets(i)%geo(j)%weight * err**2
-                        totw = totw + sets(i)%geo(j)%weight
-                    end if
-            end select
-
+            associate(g => sets(i)%geo(j))
+                if( .not. energy_observation(err_item,g) ) cycle
+                select case(err_item%EnergyErrorMode)
+                    case(EE_ABS)
+                        err = g%total_ene - g%trg_energy
+                    case(EE_REL)
+                        err = (g%total_ene - g%trg_energy) / g%trg_energy
+                    case(EE_LOG)
+                        err = log(g%total_ene) - log(g%trg_energy)
+                end select
+                seterrene = seterrene + g%weight * err**2
+                totw = totw + g%weight
+            end associate
         end do
     end do
 
@@ -376,6 +352,83 @@ end subroutine ffdev_err_energy_summary
 
 ! ------------------------------------------------------------------------------
 
+!===============================================================================
+! Both the penalty and its Jacobian must use exactly the same observations.
+logical function energy_observation(item,geo)
+    use ffdev_geometry_dat, only: GEOMETRY
+    implicit none
+    class(TypeEFTEnergy),intent(in) :: item
+    type(GEOMETRY),intent(in) :: geo
+
+    energy_observation = .false.
+    if( .not. geo%trg_ene_loaded ) return
+    if( .not. geo%trg_crd_optimized .and. geo%trg_crd_optfailed ) return
+    if( item%EnableMaxFilter .and. geo%trg_energy > item%MaxTargetEnergy ) return
+    if( item%EnableMinFilter .and. geo%trg_energy < item%MinTargetEnergy ) return
+    select case(item%EnergyErrorMode)
+        case(EE_ABS)
+            energy_observation = .true.
+        case(EE_REL)
+            energy_observation = geo%trg_energy > 0.0d0
+        case(EE_LOG)
+            energy_observation = geo%trg_energy > 0.0d0 .and. geo%total_ene > 0.0d0
+    end select
+end function energy_observation
+
+!===============================================================================
+subroutine energy_sia(err_item)
+    use ffdev_targetset_dat, only: sets,nsets
+    use ffdev_sia_dat, only: SIA_TYPE
+    use ffdev_sia_core, only: ffdev_sia_init, ffdev_sia_report, ffdev_sia_energy_row, ffdev_sia_add_block
+    use ffdev_errors_utils, only: ffdev_errors_utils_scale_to_string
+    implicit none
+    class(TypeEFTEnergy) :: err_item
+    type(SIA_TYPE) :: sia
+    integer :: i,j,k,r,n
+    logical :: need_refs
+    real(DEVDP) :: totw,scale
+    real(DEVDP),allocatable :: grad(:),refgrad(:)
+
+    call ffdev_sia_init(sia)
+    n = size(sia%column)
+    allocate(grad(n),refgrad(n))
+    totw = 0.0d0
+    observations: do i=1,nsets
+        if( size(sia%ids) == 0 ) exit
+        if( sets(i)%nrefs < 1 .or. sets(i)%isref ) cycle
+        need_refs = .true.
+        do j=1,sets(i)%ngeos
+            associate(g => sets(i)%geo(j))
+                if( .not. energy_observation(err_item,g) ) cycle
+                if( g%weight < 0.0d0 ) then
+                    sia%negative_weight = .true.
+                    exit observations
+                end if
+                if( g%weight == 0.0d0 ) cycle
+                if( need_refs ) then
+                    refgrad = 0.0d0
+                    do k=1,sets(i)%nrefs
+                        r = sets(i)%refs(k)
+                        call ffdev_sia_energy_row(sets(r)%top,sets(r)%geo(1),grad)
+                        refgrad = refgrad+grad
+                    end do
+                    need_refs = .false.
+                end if
+                totw = totw+g%weight
+                scale = sqrt(g%weight)
+                select case(err_item%EnergyErrorMode)
+                    case(EE_REL)
+                        scale = scale/g%trg_energy
+                    case(EE_LOG)
+                        scale = scale/g%total_ene
+                end select
+                call ffdev_sia_energy_row(sets(i)%top,g,grad,refgrad,scale)
+                call ffdev_sia_add_block(sia,reshape(grad,[1,n]),i,j)
+            end associate
+        end do
+    end do observations
+    call ffdev_sia_report(sia,'Energy '//trim(ffdev_errors_utils_scale_to_string(err_item%EnergyErrorMode)),totw, &
+                            err_item%PrintSIAMatrix,err_item%SIAInfo)
+end subroutine energy_sia
+
 end module ffdev_err_energy
-
-

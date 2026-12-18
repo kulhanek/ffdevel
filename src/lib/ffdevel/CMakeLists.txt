@@ -37,6 +37,9 @@ SET(FFDEVEL_SRC
 
         parameters/errors/errors.f90
         parameters/errors/errors_dat.f90
+        parameters/errors/sia_dat.f90
+        parameters/errors/sia_analysis.f90
+        parameters/errors/sia_core.f90
         parameters/errors/errors_control.f90
         parameters/errors/errors_utils.f90
 

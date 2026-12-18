@@ -34,7 +34,8 @@ type ATOM
     integer                 :: frgid            ! fragment ID for NB error function
     integer                 :: symmclass
     logical                 :: ffoptactive      ! this type is subject of ffopt
-    integer                 :: chrg_prm_id      ! helper variable
+    integer                 :: chrg_prm_id = 0 ! global parameter index, zero if dependent or fixed
+    integer                 :: charge_group = 0 ! first atom of charge-constrained molecule
 end type ATOM
 
 ! ------------------------------------------------------------------------------
@@ -46,12 +47,14 @@ end type BOND
 
 ! ------------------------------------------------------------------------------
 
+! prm_* indices refer to params(:), with zero denoting an unmapped parameter.
 type BOND_TYPE
     integer     :: ti, tj   ! atom types
     integer     :: model    ! bond model type
     real(DEVDP) :: d0       ! equilibrium distance
     real(DEVDP) :: k        ! force constant
     logical     :: ffoptactive      ! this type is subject of ffopt
+    integer :: prm_d0 = 0, prm_k = 0
 end type BOND_TYPE
 
 ! ------------------------------------------------------------------------------
@@ -69,6 +72,7 @@ type ANGLE_TYPE
     real(DEVDP) :: a0           ! equilibrium angle
     real(DEVDP) :: k            ! force constant
     logical     :: ffoptactive      ! this type is subject of ffopt
+    integer :: prm_a0 = 0, prm_k = 0
 end type ANGLE_TYPE
 
 ! ------------------------------------------------------------------------------
@@ -93,6 +97,8 @@ type DIHEDRAL_TYPE
     real(DEVDP),pointer :: w2(:)            ! grbf - widths
     logical,pointer     :: enabled(:)       ! what is enabled, applicable both to cos and grbf
     logical             :: ffoptactive      ! this type is subject of ffopt
+    integer :: prm_scee = 0, prm_scnb = 0
+    integer,allocatable :: prm_v(:), prm_g(:), prm_c(:)
 end type DIHEDRAL_TYPE
 
 integer,parameter       :: DIH_COS      = 1
@@ -105,6 +111,7 @@ type IMPROPER_TYPE
     real(DEVDP) :: v
     real(DEVDP) :: g
     logical     :: ffoptactive      ! this type is subject of ffopt
+    integer :: prm_v = 0, prm_g = 0
 end type IMPROPER_TYPE
 
 ! ------------------------------------------------------------------------------
@@ -151,6 +158,7 @@ type NB_TYPE
     real(DEVDP)         :: eps, r0              ! LJ parameters
     logical             :: ffoptactive          ! this type is subject of ffopt
     integer             :: nbii, nbjj           ! links to like nb_types
+    integer :: prm_eps = 0, prm_r0 = 0
 end type NB_TYPE
 
 ! ------------------------------------------------------------------------------
@@ -198,6 +206,7 @@ type TOPOLOGY
 
 ! solvent   
     integer                     :: solvent_id
+    integer :: prm_glb_scee = 0, prm_glb_scnb = 0
 end type TOPOLOGY
 
 ! ------------------------------------------------------------------------------

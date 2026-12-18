@@ -23,9 +23,7 @@ use ffdev_errors_dat
 
 !===============================================================================
 
-type, extends(ErrorFceType) :: TypeEFTL2Reg
-
-    integer         :: Realm     ! parameter realm
+type, extends(RegularizationType) :: TypeEFTL2Reg
 
     contains
         ! executive methods
@@ -49,8 +47,9 @@ subroutine ffdev_err_l2reg_init(err_item)
     class(TypeEFTL2Reg)    :: err_item
     ! --------------------------------------------------------------------------
 
-    call err_item%ErrorFceType%init_errfce()
+    call err_item%RegularizationType%init_errfce()
 
+    err_item%Order          = 2
     err_item%Realm          = REALM_DIH_C
     err_item%ScaleFac       = 0.0d0 ! auto
 
@@ -74,7 +73,7 @@ subroutine ffdev_err_l2reg_ctrl(err_item,fin)
     character(PRMFILE_MAX_PATH) :: realm
     ! --------------------------------------------------------------------------
 
-    call err_item%ErrorFceType%load_errfce(fin)
+    call err_item%RegularizationType%load_errfce(fin)
 
     realm = ffdev_parameters_get_realm_name(err_item%Realm)
 

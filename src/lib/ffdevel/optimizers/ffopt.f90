@@ -354,7 +354,7 @@ subroutine ffdev_ffopt_write_error_sumlogs(logmode,errfcetot,combined)
     real(DEVDP),intent(in)  :: errfcetot
     logical,optional,intent(in) :: combined
     ! --------------------------------------------
-    character(len=MAX_PATH) :: sname
+    character(len=MAX_PATH) :: sname,stem
     character(len=MAX_PATH) :: pname
     character(len=MAX_PATH) :: progname
     ! --------------------------------------------------------------------------
@@ -363,34 +363,30 @@ subroutine ffdev_ffopt_write_error_sumlogs(logmode,errfcetot,combined)
         select case(logmode)
             case(SMMLOG_INITIAL)
                 write(progname,10) CurrentProgID, CurrentProgRP
-                sname = trim(SaveSumLogsPath)//'/'//trim(progname)//'-0.initial.log'
-                pname = trim(SaveSumLogsPath)//'/'//trim(progname)//'-0.initial.prms'
+                stem = trim(SaveSumLogsPath)//'/'//trim(progname)//'-0.initial'
                 write(DEV_OUT,*)
-                write(DEV_OUT,30) trim(sname)
 
             case(SMMLOG_INTERMEDIATE)
                 write(progname,10) CurrentProgID, CurrentProgRP
-                sname = trim(SaveSumLogsPath)//'/'//trim(progname)//'-1.intermediate.log'
-                pname = trim(SaveSumLogsPath)//'/'//trim(progname)//'-1.intermediate.prms'
-                write(DEV_OUT,30) trim(sname)
+                stem = trim(SaveSumLogsPath)//'/'//trim(progname)//'-1.intermediate'
 
             case(SMMLOG_FINAL)
                 write(progname,10) CurrentProgID, CurrentProgRP
                 if( present(combined) ) then
                     if( combined ) write(progname,11) CurrentProgID
                 end if
-                sname = trim(SaveSumLogsPath)//'/'//trim(progname)//'-2.final.log'
-                pname = trim(SaveSumLogsPath)//'/'//trim(progname)//'-2.final.prms'
+                stem = trim(SaveSumLogsPath)//'/'//trim(progname)//'-2.final'
                 write(DEV_OUT,*)
-                write(DEV_OUT,30) trim(sname)
 
             case(SMMLOG_BEST)
                 write(progname,11) CurrentProgID
-                sname = trim(SaveSumLogsPath)//'/'//trim(progname)//'-3.best.log'
-                pname = trim(SaveSumLogsPath)//'/'//trim(progname)//'-3.best.prms'
+                stem = trim(SaveSumLogsPath)//'/'//trim(progname)//'-3.best'
                 write(DEV_OUT,*)
-                write(DEV_OUT,30) trim(sname)
         end select
+
+        sname = trim(stem)//'.log'
+        pname = trim(stem)//'.prms'
+        write(DEV_OUT,30) trim(sname)
 
         ! write parameters
         call ffdev_parameters_save(pname)
@@ -462,15 +458,27 @@ subroutine ffdev_ffopt_write_error_sumlogs(logmode,errfcetot,combined)
 
         ! restore output stream
         DEV_OUT = DEV_STD_OUTPUT
+
+        if( ffdev_errors_sia_requested() ) then
+            sname = trim(stem)//'.sia'
+            call ffdev_utils_open(DEV_ERRSUMLOG,sname,'U')
+            DEV_OUT = DEV_ERRSUMLOG
+            call ffdev_errors_sia_summary()
+            close(DEV_ERRSUMLOG)
+            DEV_OUT = DEV_STD_OUTPUT
+            write(DEV_OUT,31) trim(sname)
+        end if
     else
         ! print statistics
         call ffdev_errors_summary(logmode)
+        if( ffdev_errors_sia_requested() ) call ffdev_errors_sia_summary()
     end if
 
   1 format('# ==============================================================================')
  10 format('errorsum-',I3.3,'-',I3.3)
  11 format('errorsum-',I3.3)
  30 format('>>> Error summary written to: ',A)
+ 31 format('>>> SIA summary written to: ',A)
 
  40 format('# Scale factor ')
  42 format('# Weight       ')

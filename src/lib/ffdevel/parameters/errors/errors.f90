@@ -256,6 +256,150 @@ subroutine ffdev_errors_ffopt_results()
 end subroutine ffdev_errors_ffopt_results
 
 ! ==============================================================================
+! Report the effect of regularization along the data's right singular vectors.
+! For a displacement t*v (t positive), separate the nonsmooth |t| coefficient
+! at zero from the smooth quadratic coefficient (half directional curvature).
+subroutine ffdev_errors_sia_regularization(ids,fit)
+    use ffdev_parameters_dat, only: params,nparams
+    use ffdev_sia_dat, only: SIA_SPECTRUM
+    implicit none
+    integer,intent(in) :: ids(:)
+    type(SIA_SPECTRUM),intent(in) :: fit
+    real(DEVDP) :: slope(size(ids)),kink(size(ids)),quad(size(ids)),scale,coef,v
+    integer :: i,j,k,root,col(nparams),zeros
+
+    col = 0
+    do j=1,size(ids)
+        col(ids(j)) = j
+    end do
+    do i=1,nparams
+        if( params(i)%identity == 0 ) cycle
+        root = params(i)%identity
+        do while( params(root)%identity > 0 )
+            root = params(root)%identity
+        end do
+        col(i) = col(root)
+    end do
+
+    do k=1,NumOfErrorFces
+        select type(reg => ErrorFceList(k)%ErrFce)
+        class is(RegularizationType)
+            if( .not. reg%Enabled .or. reg%Weight <= 0.0d0 ) cycle
+            scale = reg%ScaleFacUsed
+            if( scale <= 0.0d0 ) cycle
+            slope = 0.0d0
+            kink = 0.0d0
+            quad = 0.0d0
+            zeros = 0
+            do i=1,nparams
+                if( params(i)%realm /= reg%Realm .or. col(i) == 0 ) cycle
+                if( reg%OnlyFFOpt .and. .not. params(i)%enabled ) cycle
+                v = params(i)%value
+                associate(direction => fit%vt(:,col(i)))
+                    if( reg%Order == 2 ) then
+                        slope = slope+2*v*direction
+                        quad = quad+direction**2
+                    else if( v == 0.0d0 ) then
+                        zeros = zeros+1
+                        kink = kink+abs(direction)
+                    else
+                        slope = slope+sign(1.0d0,v)*direction
+                    end if
+                end associate
+            end do
+            ! Average the +t and -t objective changes to remove odd terms.
+            if( reg%ErrorMode == EM_WE2IS2 ) then
+                coef = reg%Weight/scale**2
+                quad = coef*(2*reg%RepValue*quad+slope**2+kink**2)
+                kink = coef*2*reg%RepValue*kink
+            else
+                coef = reg%Weight/scale
+                quad = coef*quad
+                kink = coef*kink
+            end if
+            write(DEV_OUT,'(/,2a)') '# Separate regularization effect along combined data modes: ',trim(reg%Title)
+            if( reg%Order == 1 ) write(DEV_OUT,'(a,i0)') '# Active or tied L1 terms at zero = ',zeros
+            write(DEV_OUT,'(a)') '# Mode     Data sigma^2     Reg |step|       Reg step^2  (symmetric local change)'
+            do j=1,size(ids)
+                write(DEV_OUT,'(i6,3es17.7)') j,fit%sigma(j)**2,kink(j),quad(j)
+            end do
+        end select
+    end do
+end subroutine ffdev_errors_sia_regularization
+
+! ==============================================================================
+logical function ffdev_errors_sia_requested()
+
+    implicit none
+    integer :: k
+
+    ffdev_errors_sia_requested = .false.
+    do k=1,NumOfErrorFces
+        if( .not. ErrorFceList(k)%ErrFce%SIA ) cycle
+        ffdev_errors_sia_requested = .true.
+        return
+    end do
+
+end function ffdev_errors_sia_requested
+
+subroutine ffdev_errors_sia_summary()
+
+    use ffdev_sia_dat, only: SIA_SPECTRUM
+    use ffdev_sia_analysis, only: ffdev_sia_compare
+
+    implicit none
+    integer :: k,nb
+    type(SIA_BLOCK),allocatable :: blocks(:)
+    type(SIA_SPECTRUM) :: fit
+    real(DEVDP) :: scale,weight
+
+    ! Collect only enabled physical penalties that produced SIA rows.
+    allocate(blocks(NumOfErrorFces))
+    nb = 0
+    do k=1,NumOfErrorFces
+        associate(err => ErrorFceList(k)%ErrFce)
+            err%SIAInfo = SIA_BLOCK()
+            if( .not. err%SIA ) cycle
+            call err%print_sia_summary_errfce()
+            if( .not. allocated(err%SIAInfo%rows) ) cycle
+            call move_alloc(err%SIAInfo%rows,blocks(nb+1)%rows)
+            call move_alloc(err%SIAInfo%ids,blocks(nb+1)%ids)
+            if( .not. err%Enabled .or. err%Weight == 0.0d0 ) cycle
+            scale = err%ScaleFacUsed
+            if( scale == 0.0d0 ) scale = err%ScaleFac
+            if( scale <= 0.0d0 .or. err%Weight < 0.0d0 ) then
+                write(DEV_OUT,'(2a)') '# Combined SIA skips nonpositive scale or negative weight for ',trim(err%SIAInfo%name)
+                cycle
+            end if
+            select case(err%ErrorMode)
+                case(EM_WE2IS2)
+                    weight = err%Weight/scale**2
+                case(EM_WEIS)
+                    ! Match the first derivative of w*||r||/s with a local
+                    ! weighted squared norm. There is no finite weight at zero.
+                    if( err%RepValue <= 0.0d0 ) then
+                        write(DEV_OUT,'(2a)') '# Combined SIA skips zero linear RMSE for ',trim(err%SIAInfo%name)
+                        cycle
+                    end if
+                    weight = err%Weight/(2*scale*err%RepValue)
+                case default
+                    cycle
+            end select
+            nb = nb+1
+            call move_alloc(err%SIAInfo%labels,blocks(nb)%labels)
+            blocks(nb)%name = err%SIAInfo%name
+            blocks(nb)%nobs = err%SIAInfo%nobs
+            blocks(nb)%numerical = err%SIAInfo%numerical
+            blocks(nb)%weight = weight
+        end associate
+    end do
+    call ffdev_sia_compare(blocks(:nb),fit)
+    if( allocated(fit%sigma) ) call ffdev_errors_sia_regularization(blocks(1)%ids,fit)
+    deallocate(blocks)
+
+end subroutine ffdev_errors_sia_summary
+
+! ==============================================================================
 ! subroutine ffdev_errors_summary
 ! ==============================================================================
 
@@ -294,7 +438,6 @@ subroutine ffdev_errors_summary(logmode)
     end select
     write(DEV_OUT,1)
 
-    ! individual summaries
     do k=1,NumOfErrorFces
         call ErrorFceList(k)%ErrFce%print_individual_summary_errfce()
     end do

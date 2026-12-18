@@ -2213,22 +2213,45 @@ subroutine ffdev_parameters_to_tops
 
     ! disable all types in target topologies
     do i=1,nsets
+        sets(i)%top%prm_glb_scee = 0
+        sets(i)%top%prm_glb_scnb = 0
         do j=1,sets(i)%top%nbond_types
+            sets(i)%top%bond_types(j)%prm_d0 = 0
+            sets(i)%top%bond_types(j)%prm_k = 0
             sets(i)%top%bond_types(j)%ffoptactive = .false.
         end do
         do j=1,sets(i)%top%nangle_types
+            sets(i)%top%angle_types(j)%prm_a0 = 0
+            sets(i)%top%angle_types(j)%prm_k = 0
             sets(i)%top%angle_types(j)%ffoptactive = .false.
         end do
         do j=1,sets(i)%top%ndihedral_types
+            sets(i)%top%dihedral_types(j)%prm_scee = 0
+            sets(i)%top%dihedral_types(j)%prm_scnb = 0
+            associate(dt => sets(i)%top%dihedral_types(j))
+                if( allocated(dt%prm_v) ) then
+                    if( size(dt%prm_v) /= dt%n ) deallocate(dt%prm_v,dt%prm_g,dt%prm_c)
+                end if
+                if( .not. allocated(dt%prm_v) ) allocate(dt%prm_v(dt%n),dt%prm_g(dt%n),dt%prm_c(dt%n))
+                dt%prm_v = 0
+                dt%prm_g = 0
+                dt%prm_c = 0
+            end associate
             sets(i)%top%dihedral_types(j)%ffoptactive = .false.
         end do
         do j=1,sets(i)%top%nimproper_types
+            sets(i)%top%improper_types(j)%prm_v = 0
+            sets(i)%top%improper_types(j)%prm_g = 0
             sets(i)%top%improper_types(j)%ffoptactive = .false.
         end do
         do j=1,sets(i)%top%nnb_types
+            sets(i)%top%nb_types(j)%prm_eps = 0
+            sets(i)%top%nb_types(j)%prm_r0 = 0
             sets(i)%top%nb_types(j)%ffoptactive = .false.
         end do
         do j=1,sets(i)%top%natoms
+            sets(i)%top%atoms(j)%charge_group = 0
+            sets(i)%top%atoms(j)%chrg_prm_id = 0
             sets(i)%top%atoms(j)%ffoptactive = .false.
         end do
         do j=1,sets(i)%top%natom_types
@@ -2250,6 +2273,7 @@ subroutine ffdev_parameters_to_tops
             case(REALM_BOND_R0)
                 do j=1,nsets
                     if( params(i)%ids(j) .ne. 0 ) then
+                        sets(j)%top%bond_types(params(i)%ids(j))%prm_d0 = i
                         sets(j)%top%bond_types(params(i)%ids(j))%d0 = params(i)%value
                         sets(j)%top%bond_types(params(i)%ids(j))%ffoptactive = &
                             sets(j)%top%bond_types(params(i)%ids(j))%ffoptactive .or. &
@@ -2259,6 +2283,7 @@ subroutine ffdev_parameters_to_tops
             case(REALM_BOND_K)
                 do j=1,nsets
                     if( params(i)%ids(j) .ne. 0 ) then
+                        sets(j)%top%bond_types(params(i)%ids(j))%prm_k = i
                         sets(j)%top%bond_types(params(i)%ids(j))%k = params(i)%value
                         sets(j)%top%bond_types(params(i)%ids(j))%ffoptactive = &
                             sets(j)%top%bond_types(params(i)%ids(j))%ffoptactive .or. &
@@ -2268,6 +2293,7 @@ subroutine ffdev_parameters_to_tops
             case(REALM_ANGLE_A0)
                 do j=1,nsets
                     if( params(i)%ids(j) .ne. 0 ) then
+                        sets(j)%top%angle_types(params(i)%ids(j))%prm_a0 = i
                         sets(j)%top%angle_types(params(i)%ids(j))%a0 = params(i)%value
                         sets(j)%top%angle_types(params(i)%ids(j))%ffoptactive = &
                             sets(j)%top%angle_types(params(i)%ids(j))%ffoptactive .or. &
@@ -2277,6 +2303,7 @@ subroutine ffdev_parameters_to_tops
             case(REALM_ANGLE_K)
                 do j=1,nsets
                     if( params(i)%ids(j) .ne. 0 ) then
+                        sets(j)%top%angle_types(params(i)%ids(j))%prm_k = i
                         sets(j)%top%angle_types(params(i)%ids(j))%k = params(i)%value
                         sets(j)%top%angle_types(params(i)%ids(j))%ffoptactive = &
                             sets(j)%top%angle_types(params(i)%ids(j))%ffoptactive .or. &
@@ -2286,6 +2313,7 @@ subroutine ffdev_parameters_to_tops
             case(REALM_DIH_V)
                 do j=1,nsets
                     if( params(i)%ids(j) .ne. 0 ) then
+                        sets(j)%top%dihedral_types(params(i)%ids(j))%prm_v(params(i)%pn) = i
                         sets(j)%top%dihedral_types(params(i)%ids(j))%v(params(i)%pn) = params(i)%value
                         sets(j)%top%dihedral_types(params(i)%ids(j))%ffoptactive = &
                             sets(j)%top%dihedral_types(params(i)%ids(j))%ffoptactive .or. &
@@ -2295,6 +2323,7 @@ subroutine ffdev_parameters_to_tops
             case(REALM_DIH_C)
                 do j=1,nsets
                     if( params(i)%ids(j) .ne. 0 ) then
+                        sets(j)%top%dihedral_types(params(i)%ids(j))%prm_c(params(i)%pn) = i
                         sets(j)%top%dihedral_types(params(i)%ids(j))%c(params(i)%pn) = params(i)%value
                         sets(j)%top%dihedral_types(params(i)%ids(j))%ffoptactive = &
                             sets(j)%top%dihedral_types(params(i)%ids(j))%ffoptactive .or. &
@@ -2304,6 +2333,7 @@ subroutine ffdev_parameters_to_tops
             case(REALM_DIH_G)
                 do j=1,nsets
                     if( params(i)%ids(j) .ne. 0 ) then
+                        sets(j)%top%dihedral_types(params(i)%ids(j))%prm_g(params(i)%pn) = i
                         sets(j)%top%dihedral_types(params(i)%ids(j))%g(params(i)%pn) = params(i)%value
                         sets(j)%top%dihedral_types(params(i)%ids(j))%ffoptactive = &
                             sets(j)%top%dihedral_types(params(i)%ids(j))%ffoptactive .or. &
@@ -2313,6 +2343,7 @@ subroutine ffdev_parameters_to_tops
             case(REALM_DIH_SCEE)
                 do j=1,nsets
                     if( params(i)%ids(j) .ne. 0 ) then
+                        sets(j)%top%dihedral_types(params(i)%ids(j))%prm_scee = i
                         sets(j)%top%dihedral_types(params(i)%ids(j))%inv_scee = 1.0d0/params(i)%value
                         sets(j)%top%dihedral_types(params(i)%ids(j))%ffoptactive = &
                             sets(j)%top%dihedral_types(params(i)%ids(j))%ffoptactive .or. &
@@ -2322,6 +2353,7 @@ subroutine ffdev_parameters_to_tops
             case(REALM_DIH_SCNB)
                 do j=1,nsets
                     if( params(i)%ids(j) .ne. 0 ) then
+                        sets(j)%top%dihedral_types(params(i)%ids(j))%prm_scnb = i
                         sets(j)%top%dihedral_types(params(i)%ids(j))%inv_scnb = 1.0d0/params(i)%value
                         sets(j)%top%dihedral_types(params(i)%ids(j))%ffoptactive = &
                             sets(j)%top%dihedral_types(params(i)%ids(j))%ffoptactive .or. &
@@ -2331,6 +2363,7 @@ subroutine ffdev_parameters_to_tops
             case(REALM_IMPR_V)
                 do j=1,nsets
                     if( params(i)%ids(j) .ne. 0 ) then
+                        sets(j)%top%improper_types(params(i)%ids(j))%prm_v = i
                         sets(j)%top%improper_types(params(i)%ids(j))%v = params(i)%value
                         sets(j)%top%improper_types(params(i)%ids(j))%ffoptactive = &
                             sets(j)%top%improper_types(params(i)%ids(j))%ffoptactive .or. &
@@ -2340,6 +2373,7 @@ subroutine ffdev_parameters_to_tops
             case(REALM_IMPR_G)
                 do j=1,nsets
                     if( params(i)%ids(j) .ne. 0 ) then
+                        sets(j)%top%improper_types(params(i)%ids(j))%prm_g = i
                         sets(j)%top%improper_types(params(i)%ids(j))%g = params(i)%value
                         sets(j)%top%improper_types(params(i)%ids(j))%ffoptactive = &
                             sets(j)%top%improper_types(params(i)%ids(j))%ffoptactive .or. &
@@ -2351,6 +2385,7 @@ subroutine ffdev_parameters_to_tops
             case(REALM_VDW_EPS)
                 do j=1,nsets
                     if( params(i)%ids(j) .ne. 0 ) then
+                        sets(j)%top%nb_types(params(i)%ids(j))%prm_eps = i
                         sets(j)%top%nb_types(params(i)%ids(j))%eps = params(i)%value
                         sets(j)%top%nb_types(params(i)%ids(j))%ffoptactive = &
                             sets(j)%top%nb_types(params(i)%ids(j))%ffoptactive .or. &
@@ -2360,6 +2395,7 @@ subroutine ffdev_parameters_to_tops
             case(REALM_VDW_R0)
                 do j=1,nsets
                     if( params(i)%ids(j) .ne. 0 ) then
+                        sets(j)%top%nb_types(params(i)%ids(j))%prm_r0 = i
                         sets(j)%top%nb_types(params(i)%ids(j))%r0 = params(i)%value
                         sets(j)%top%nb_types(params(i)%ids(j))%ffoptactive = &
                             sets(j)%top%nb_types(params(i)%ids(j))%ffoptactive .or. &
@@ -2369,12 +2405,18 @@ subroutine ffdev_parameters_to_tops
 
         ! single parameters
             case(REALM_GLB_SCEE)
+                do j=1,nsets
+                    sets(j)%top%prm_glb_scee = i
+                end do
                 if( params(i)%value .ne. 0.0d0 ) then
                     glb_iscee = 1.0d0 / params(i)%value
                 else
                     glb_iscee = 0.0d0
                 end if
             case(REALM_GLB_SCNB)
+                do j=1,nsets
+                    sets(j)%top%prm_glb_scnb = i
+                end do
                 if( params(i)%value .ne. 0.0d0 ) then
                     glb_iscnb = 1.0d0 / params(i)%value
                 else
@@ -2388,6 +2430,7 @@ subroutine ffdev_parameters_to_tops
                     if( params(i)%ids(j) .ne. 0 ) then
                         do k=1,sets(j)%top%natoms
                             if( sets(j)%top%atoms(k)%symmclass .eq. params(i)%ids(j) ) then
+                                sets(j)%top%atoms(k)%chrg_prm_id = i
                                 sets(j)%top%atoms(k)%charge = params(i)%value
                                 sets(j)%top%atoms(k)%ffoptactive = sets(j)%top%atoms(k)%ffoptactive .or. &
                                         ffdev_parameters_is_parameter_enabled(i)
@@ -2408,6 +2451,7 @@ subroutine ffdev_parameters_to_tops
             chrg = 0.0
             ndep = 0
             do k=1,sets(i)%top%natoms
+                sets(i)%top%atoms(k)%charge_group = 1
                 if( sets(i)%top%atoms(k)%symmclass .ne. sets(i)%top%nsymm_classes ) then
                     ! independent
                     chrg = chrg + sets(i)%top%atoms(k)%charge
@@ -2436,6 +2480,8 @@ subroutine ffdev_parameters_to_tops
             do j=1,sets(i)%nrefs
                 refid = sets(i)%refs(j)
                 do k=1,sets(refid)%top%natoms
+                    sets(i)%top%atoms(ai)%charge_group = ai-k+1
+                    sets(i)%top%atoms(ai)%chrg_prm_id = sets(refid)%top%atoms(k)%chrg_prm_id
                     sets(i)%top%atoms(ai)%charge = sets(refid)%top%atoms(k)%charge
                     chrg = chrg + sets(refid)%top%atoms(k)%charge
                     ai = ai + 1

@@ -31,6 +31,7 @@ type, extends(ErrorFceType) :: TypeEFTZeroGrad
         procedure   :: setup_domains_errfce             => ffdev_err_zerograd_setup_domains_errfce
         procedure   :: calc_errfce                      => ffdev_err_zerograd_error
         procedure   :: print_individual_summary_errfce  => ffdev_err_zerograd_summary
+        procedure   :: print_sia_summary_errfce         => ffdev_err_zerograd_sia
 end type TypeEFTZeroGrad
 
 contains
@@ -68,7 +69,7 @@ end subroutine ffdev_err_zerograd_setup_domains_errfce
 ! Remove the span of the constrained CV derivatives without changing the MM gradient.
 ! ==============================================================================
 
-function ffdev_err_zerograd_grms(geo) result(grms)
+function ffdev_err_zerograd_grms(geo,projection) result(grms)
 
     use ffdev_geometry_dat
     use ffdev_jacobian
@@ -76,6 +77,7 @@ function ffdev_err_zerograd_grms(geo) result(grms)
     implicit none
     type(GEOMETRY),intent(in) :: geo
     real(DEVDP)               :: grms
+    real(DEVDP),allocatable,optional,intent(out) :: projection(:,:)
     real(DEVDP),allocatable   :: basis(:,:),grad(:)
     integer                   :: i,n,ndim
 
@@ -91,6 +93,7 @@ function ffdev_err_zerograd_grms(geo) result(grms)
     do i=1,n
         grad = grad - dot_product(grad,basis(:,i))*basis(:,i)
     end do
+    if( present(projection) ) projection = basis(:,:n)
     grms = sqrt(dot_product(grad,grad)/ndim)
 
 end function ffdev_err_zerograd_grms
@@ -145,14 +148,11 @@ subroutine ffdev_err_zerograd_summary(err_item)
 
     implicit none
     class(TypeEFTZeroGrad) :: err_item
-    ! --------------------------------------------
     real(DEVDP)         :: grms,totgrms,totw
     integer             :: i,j
     logical             :: printsum
-    ! --------------------------------------------------------------------------
 
     if( .not. err_item%PrintSummary ) return
-
     printsum = .false.
     totw = 0
     totgrms = 0.0d0
@@ -161,6 +161,7 @@ subroutine ffdev_err_zerograd_summary(err_item)
 
         do j=1,sets(i)%ngeos
             if( sets(i)%geo(j)%trg_crd_optimized ) cycle
+            grms = ffdev_err_zerograd_grms(sets(i)%geo(j))
             if( .not. printsum ) then
                 write(DEV_OUT,*)
                 write(DEV_OUT,5)
@@ -168,7 +169,6 @@ subroutine ffdev_err_zerograd_summary(err_item)
                 write(DEV_OUT,20)
                 printsum = .true.
             end if
-            grms = ffdev_err_zerograd_grms(sets(i)%geo(j))
             totgrms = totgrms + sets(i)%geo(j)%weight * grms ** 2
             totw = totw + sets(i)%geo(j)%weight
             write(DEV_OUT,30) i, j, sets(i)%geo(j)%weight, grms
@@ -176,13 +176,14 @@ subroutine ffdev_err_zerograd_summary(err_item)
         if( any(.not. sets(i)%geo(:)%trg_crd_optimized) ) write(DEV_OUT,20)
     end do
 
-    if( .not. printsum ) return
-    if( totw .gt. 0 ) then
-        totgrms = sqrt(totgrms/totw)
-    end if
+    if( printsum ) then
+        if( totw .gt. 0 ) then
+            totgrms = sqrt(totgrms/totw)
+        end if
 
-    write(DEV_OUT,40)  totgrms
-    write(DEV_OUT,45)  err_item%Weight*totgrms
+        write(DEV_OUT,40)  totgrms
+        write(DEV_OUT,45)  err_item%Weight*totgrms
+    end if
 
  5 format('# Zero gradient errors')
 10 format('# SET  GeoID Weight   GRMS(MM)')
@@ -192,6 +193,37 @@ subroutine ffdev_err_zerograd_summary(err_item)
 45 format('# Final error (all weights)           =  ',F10.3)
 
 end subroutine ffdev_err_zerograd_summary
+
+subroutine ffdev_err_zerograd_sia(err_item)
+
+    use ffdev_targetset_dat
+    use ffdev_sia_dat, only: SIA_TYPE
+    use ffdev_sia_core, only: ffdev_sia_init, ffdev_sia_report, ffdev_sia_gradient_block
+
+    implicit none
+    class(TypeEFTZeroGrad) :: err_item
+    type(SIA_TYPE) :: sia
+    real(DEVDP),allocatable :: basis(:,:)
+    real(DEVDP) :: grms
+    integer :: i,j,nele
+
+    call ffdev_sia_init(sia)
+    nele = 0
+    do i=1,nsets
+        if( sets(i)%top%natoms <= 1 ) cycle
+        do j=1,sets(i)%ngeos
+            associate(g => sets(i)%geo(j))
+                if( g%trg_crd_optimized ) cycle
+                nele = nele+1
+                grms = ffdev_err_zerograd_grms(g,basis)
+                call ffdev_sia_gradient_block(sia,sets(i)%top,g,i,j,3*g%natoms,basis=basis)
+            end associate
+        end do
+    end do
+    call ffdev_sia_report(sia,'ZeroGrad (Cartesian components)',real(nele,DEVDP), &
+                            err_item%PrintSIAMatrix,err_item%SIAInfo)
+
+end subroutine ffdev_err_zerograd_sia
 
 ! ------------------------------------------------------------------------------
 

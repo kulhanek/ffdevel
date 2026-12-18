@@ -1,5 +1,6 @@
 ! ==============================================================================
 ! This file is part of FFDevel.
+!    Copyright (C) 2026 Petr Kulhanek, kulhanek@chemi.muni.cz
 !    Copyright (C) 2013 Petr Kulhanek, kulhanek@chemi.muni.cz
 !
 ! FFDevel is free software: you can redistribute it and/or modify it under
@@ -106,11 +107,68 @@ subroutine ffdev_energy_all(top,geo,skipnb)
 
 end subroutine ffdev_energy_all
 
+! ==============================================================================
+! subroutine ffdev_energy_pgrad
+! pgrd - size is nparams, indexes are global parameters
+! ==============================================================================
+
+subroutine ffdev_energy_pgrad(top,geo,pgrd,skipnb)
+
+    use ffdev_topology_dat
+    use ffdev_topology
+    use ffdev_geometry_dat
+    use ffdev_utils
+
+    use ffdev_nbmode_LJ
+
+    implicit none
+    type(TOPOLOGY)      :: top
+    type(GEOMETRY)      :: geo
+    real(DEVDP),intent(out) :: pgrd(:)
+    type(GEOMETRY)      :: work
+    logical,optional    :: skipnb
+    ! -------------------------------------------
+    logical             :: calcnb
+    ! --------------------------------------------------------------------------
+
+    calcnb = .true.
+    if( present(skipnb) ) then
+        calcnb = .not. skipnb
+    end if
+
+    pgrd(:) = 0.0d0
+
+    ! Reuse the energy kernels without changing the caller's energy components.
+    work%crd => geo%crd
+    call ffdev_energy_bonds(top,work,pgrd)
+    call ffdev_energy_angles(top,work,pgrd)
+    call ffdev_energy_dihedrals(top,work,pgrd)
+    call ffdev_energy_impropers(top,work,pgrd)
+
+    ! non-bonded terms
+    if( calcnb ) then
+
+        if( top%nb_params_update ) then
+            call ffdev_topology_update_nb_params(top)
+            call ffdev_topology_update_nb_pairs(top)
+        end if
+
+        select case(nb_mode)
+            case(NB_VDW_LJ)
+                call ffdev_energy_nb_LJ(top,work,pgrd)
+
+            case default
+                call ffdev_utils_exit(DEV_ERR,1,'Unsupported nb_mode in ffdev_energy_pgrad!')
+        end select
+    end if
+
+end subroutine ffdev_energy_pgrad
+
 !===============================================================================
 ! subroutine ffdev_energy_bonds
 !===============================================================================
 
-subroutine ffdev_energy_bonds(top,geo)
+subroutine ffdev_energy_bonds(top,geo,pgrd)
 
     use ffdev_topology_dat
     use ffdev_geometry_dat
@@ -118,6 +176,8 @@ subroutine ffdev_energy_bonds(top,geo)
     implicit none
     type(TOPOLOGY)  :: top
     type(GEOMETRY)  :: geo
+    real(DEVDP),optional,intent(inout) :: pgrd(:)
+    integer         :: idx
     ! --------------------------------------------
     integer         ::  i,j,ib,ic
     real(DEVDP)     ::  b,db
@@ -138,6 +198,14 @@ subroutine ffdev_energy_bonds(top,geo)
         b = sqrt ( rij(1)**2 + rij(2)**2 + rij(3)**2 )
         db = b - top%bond_types(ic)%d0
         geo%bond_ene = geo%bond_ene + 0.5*top%bond_types(ic)%k*db**2
+        if( present(pgrd) ) then
+            associate(tp => top%bond_types(ic))
+                idx = tp%prm_d0
+                if( idx > 0 ) pgrd(idx) = pgrd(idx) - tp%k*db
+                idx = tp%prm_k
+                if( idx > 0 ) pgrd(idx) = pgrd(idx) + 0.5d0*db**2
+            end associate
+        end if
     end do
 
 end subroutine ffdev_energy_bonds
@@ -146,7 +214,7 @@ end subroutine ffdev_energy_bonds
 ! subroutine ffdev_energy_angles
 !===============================================================================
 
-subroutine ffdev_energy_angles(top,geo)
+subroutine ffdev_energy_angles(top,geo,pgrd)
 
     use ffdev_topology_dat
     use ffdev_geometry_dat
@@ -154,6 +222,8 @@ subroutine ffdev_energy_angles(top,geo)
     implicit none
     type(TOPOLOGY)  :: top
     type(GEOMETRY)  :: geo
+    real(DEVDP),optional,intent(inout) :: pgrd(:)
+    integer         :: idx
     ! --------------------------------------------
     integer         :: i,j,k,ia,ic
     real(DEVDP)     :: bjiinv, bjkinv, bji2inv, bjk2inv
@@ -192,6 +262,14 @@ subroutine ffdev_energy_angles(top,geo)
         ! calculate da and dv
         da = angv - top%angle_types(ic)%a0
         geo%angle_ene = geo%angle_ene + 0.5d0*top%angle_types(ic)%k*da**2
+        if( present(pgrd) ) then
+            associate(tp => top%angle_types(ic))
+                idx = tp%prm_a0
+                if( idx > 0 ) pgrd(idx) = pgrd(idx) - tp%k*da
+                idx = tp%prm_k
+                if( idx > 0 ) pgrd(idx) = pgrd(idx) + 0.5d0*da**2
+            end associate
+        end if
     end do
 
 end subroutine ffdev_energy_angles
@@ -200,7 +278,7 @@ end subroutine ffdev_energy_angles
 ! subroutine ffdev_energy_dihedrals
 !===============================================================================
 
-subroutine ffdev_energy_dihedrals(top,geo)
+subroutine ffdev_energy_dihedrals(top,geo,pgrd)
 
     use ffdev_topology_dat
     use ffdev_geometry_dat
@@ -210,9 +288,11 @@ subroutine ffdev_energy_dihedrals(top,geo)
     implicit none
     type(TOPOLOGY)  :: top
     type(GEOMETRY)  :: geo
+    real(DEVDP),optional,intent(inout) :: pgrd(:)
+    integer         :: idx
     ! --------------------------------------------
     integer         ::  i,j,k,l,ic,ip,pn
-    real(DEVDP)     ::  scp,phi,arg
+    real(DEVDP)     ::  scp,phi,arg,basis
     real(DEVDP)     ::  bjinv, bkinv, bj2inv, bk2inv
     real(DEVDP)     ::  rji(3),rjk(3),rkl(3),rnj(3),rnk(3)
     ! -----------------------------------------------------------------------------
@@ -267,18 +347,29 @@ subroutine ffdev_energy_dihedrals(top,geo)
                    ! write(*,*) i,j,k,l,pn
                     if( .not. top%dihedral_types(ic)%enabled(pn) ) cycle
                     arg = pn*phi - top%dihedral_types(ic)%g(pn)
-                    if( dih_cos_only ) then
-                        geo%dih_ene = geo%dih_ene + top%dihedral_types(ic)%v(pn)*cos(arg)
-                    else
-                        geo%dih_ene = geo%dih_ene + top%dihedral_types(ic)%v(pn)*(1.0d0+cos(arg))
-                    end if
+                    basis = cos(arg)
+                    if( .not. dih_cos_only ) basis = 1.0d0 + basis
+                    associate(dt => top%dihedral_types(ic))
+                        geo%dih_ene = geo%dih_ene + dt%v(pn)*basis
+                        if( present(pgrd) .and. allocated(dt%prm_v) ) then
+                            idx = dt%prm_v(pn)
+                            if( idx > 0 ) pgrd(idx) = pgrd(idx) + basis
+                            idx = dt%prm_g(pn)
+                            if( idx > 0 ) pgrd(idx) = pgrd(idx) + dt%v(pn)*sin(arg)
+                        end if
+                    end associate
                 end do
             case(DIH_GRBF)
                 do pn=1,top%dihedral_types(ic)%n
                     if( .not. top%dihedral_types(ic)%enabled(pn) ) cycle
-                    geo%dih_ene = geo%dih_ene + top%dihedral_types(ic)%c(pn) &
-                                  * exp(-(ffdev_geometry_get_dihedral_deviation(phi,top%dihedral_types(ic)%p(pn))**2) &
-                                  / top%dihedral_types(ic)%w2(pn))
+                    associate(dt => top%dihedral_types(ic))
+                        basis = exp(-ffdev_geometry_get_dihedral_deviation(phi,dt%p(pn))**2 / dt%w2(pn))
+                        geo%dih_ene = geo%dih_ene + dt%c(pn)*basis
+                        if( present(pgrd) .and. allocated(dt%prm_c) ) then
+                            idx = dt%prm_c(pn)
+                            if( idx > 0 ) pgrd(idx) = pgrd(idx) + basis
+                        end if
+                    end associate
                 end do
             case default
                 call ffdev_utils_exit(DEV_ERR,1,'Not implemented [ffdev_energy_dihedrals]!')
@@ -291,7 +382,7 @@ end subroutine ffdev_energy_dihedrals
 ! subroutine ffdev_energy_impropers
 !===============================================================================
 
-subroutine ffdev_energy_impropers(top,geo)
+subroutine ffdev_energy_impropers(top,geo,pgrd)
 
     use ffdev_topology_dat
     use ffdev_geometry_dat
@@ -299,6 +390,8 @@ subroutine ffdev_energy_impropers(top,geo)
     implicit none
     type(TOPOLOGY)  :: top
     type(GEOMETRY)  :: geo
+    real(DEVDP),optional,intent(inout) :: pgrd(:)
+    integer         :: idx
     ! --------------------------------------------
     integer         ::  i,j,k,l,ic,ip
     real(DEVDP)     ::  scp,phi,arg
@@ -347,6 +440,14 @@ subroutine ffdev_energy_impropers(top,geo)
 
         arg = 2*phi - top%improper_types(ic)%g
         geo%impropr_ene = geo%impropr_ene + top%improper_types(ic)%v * (1.0d0 + cos(arg))
+        if( present(pgrd) ) then
+            associate(tp => top%improper_types(ic))
+                idx = tp%prm_v
+                if( idx > 0 ) pgrd(idx) = pgrd(idx) + (1.0d0 + cos(arg))
+                idx = tp%prm_g
+                if( idx > 0 ) pgrd(idx) = pgrd(idx) + tp%v*sin(arg)
+            end associate
+        end if
 
     end do
 

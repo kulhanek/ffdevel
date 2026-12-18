@@ -21,6 +21,8 @@ module ffdev_err_cvpgrad
 use ffdev_constants
 use ffdev_variables
 use ffdev_errors_dat
+use ffdev_sia_dat, only: SIA_TYPE, SIA_BLOCK
+use ffdev_sia_core, only: ffdev_sia_init, ffdev_sia_report, ffdev_sia_gradient_block
 
 !===============================================================================
 
@@ -33,6 +35,7 @@ type, extends(ErrorFceType) :: TypeEFTCVpGrad
         procedure   :: setup_domains_errfce             => ffdev_err_cvpgrad_setup_domains_errfce
         procedure   :: calc_errfce                      => ffdev_err_cvpgrad_error
         procedure   :: print_individual_summary_errfce  => ffdev_err_cvpgrad_summary
+        procedure   :: print_sia_summary_errfce         => ffdev_err_cvpgrad_sia
 end type TypeEFTCVpGrad
 
 contains
@@ -103,7 +106,7 @@ end subroutine ffdev_err_cvpgrad_setup_domains_errfce
 ! Compare signed components in the CV basis, retaining ZGrad's 3N normalization.
 ! ==============================================================================
 
-subroutine ffdev_err_cvpgrad_project(geo,mm_rms,qm_rms,diff_rms,n)
+subroutine ffdev_err_cvpgrad_project(geo,mm_rms,qm_rms,diff_rms,n,transform)
 
     use ffdev_geometry_dat, only: GEOMETRY
     use ffdev_jacobian, only: ffdev_jacobian_cv_basis
@@ -112,6 +115,7 @@ subroutine ffdev_err_cvpgrad_project(geo,mm_rms,qm_rms,diff_rms,n)
     type(GEOMETRY),intent(in) :: geo
     real(DEVDP),intent(out)   :: mm_rms,qm_rms,diff_rms
     integer,intent(out)       :: n
+    real(DEVDP),allocatable,optional,intent(out) :: transform(:,:)
     real(DEVDP),allocatable   :: basis(:,:)
     real(DEVDP)               :: mm(geo%nrst),qm(geo%nrst)
     integer                   :: ndim
@@ -120,6 +124,7 @@ subroutine ffdev_err_cvpgrad_project(geo,mm_rms,qm_rms,diff_rms,n)
     allocate(basis(ndim,geo%nrst))
     call ffdev_jacobian_cv_basis(geo,basis,n)
 
+    if( present(transform) ) transform = transpose(basis(:,:n))
     mm(:n) = matmul(reshape(geo%grd,[ndim]),basis(:,:n))
     qm(:n) = matmul(reshape(geo%trg_grd,[ndim]),basis(:,:n))
     mm_rms = sqrt(sum(mm(:n)**2)/ndim)
@@ -159,7 +164,7 @@ end subroutine ffdev_err_cvpgrad_inverse
 
 ! ==============================================================================
 
-subroutine ffdev_err_cvpgrad_generalized(geo,mm,valid)
+subroutine ffdev_err_cvpgrad_generalized(geo,mm,valid,transform)
 
     use ffdev_geometry_dat, only: GEOMETRY
 
@@ -167,6 +172,7 @@ subroutine ffdev_err_cvpgrad_generalized(geo,mm,valid)
     type(GEOMETRY),intent(inout) :: geo
     real(DEVDP),intent(out)      :: mm(:)
     logical,intent(out)          :: valid
+    real(DEVDP),allocatable,optional,intent(out) :: transform(:,:)
     real(DEVDP),allocatable      :: ijac(:,:)
     integer                      :: ndim
 
@@ -185,12 +191,14 @@ subroutine ffdev_err_cvpgrad_generalized(geo,mm,valid)
 
     valid = .true.
     if( all(geo%crd == geo%trg_crd) ) then
+        if( present(transform) ) transform = geo%trg_cv_ijac
         mm = matmul(geo%trg_cv_ijac,reshape(geo%grd,[ndim]))
     else
         allocate(ijac(geo%nrst,ndim))
         call ffdev_err_cvpgrad_inverse(geo%crd,geo%rst,ijac,valid)
         if( .not. valid ) return
         mm = matmul(ijac,reshape(geo%grd,[ndim]))
+        if( present(transform) ) call move_alloc(ijac,transform)
     end if
 
 end subroutine ffdev_err_cvpgrad_generalized
@@ -248,20 +256,39 @@ subroutine ffdev_err_cvpgrad_summary(err_item)
 
 end subroutine ffdev_err_cvpgrad_summary
 
+subroutine ffdev_err_cvpgrad_sia(err_item)
+
+    implicit none
+    class(TypeEFTCVpGrad) :: err_item
+    real(DEVDP)           :: value
+
+    call ffdev_err_cvpgrad_evaluate(value,.false.,err_item%generalized,.true., &
+                                    err_item%PrintSIAMatrix,err_item%SIAInfo)
+
+end subroutine ffdev_err_cvpgrad_sia
+
 ! ==============================================================================
 
-subroutine ffdev_err_cvpgrad_evaluate(value,printsum,generalized)
+subroutine ffdev_err_cvpgrad_evaluate(value,printsum,generalized,analyze,print_matrix,summary)
 
     use ffdev_targetset_dat, only: sets,nsets
 
     implicit none
     real(DEVDP),intent(out) :: value
     logical,intent(in)      :: printsum,generalized
-    logical                 :: valid
+    logical,optional,intent(in) :: analyze,print_matrix
+    type(SIA_BLOCK),optional,intent(out) :: summary
+    type(SIA_TYPE) :: sia
+    real(DEVDP),allocatable :: transform(:,:)
+    logical :: do_sia,valid
+    integer :: denom
     integer                 :: i,j,n,count,missing,failed,undefined
     real(DEVDP)             :: mm,qm,diff
 
     value = 0.0d0
+    do_sia = .false.
+    if( present(analyze) ) do_sia = analyze
+    if( do_sia ) call ffdev_sia_init(sia)
     count = 0
     missing = 0
     failed = 0
@@ -297,7 +324,12 @@ subroutine ffdev_err_cvpgrad_evaluate(value,printsum,generalized)
                     block
                         real(DEVDP) :: cvmm(geo%nrst)
 
-                        call ffdev_err_cvpgrad_generalized(geo,cvmm,valid)
+                        if( do_sia ) then
+                            call ffdev_err_cvpgrad_generalized(geo,cvmm,valid,transform)
+                            denom = geo%nrst
+                        else
+                            call ffdev_err_cvpgrad_generalized(geo,cvmm,valid)
+                        end if
                         if( .not. valid ) then
                             undefined = undefined + 1
                             cycle
@@ -306,10 +338,16 @@ subroutine ffdev_err_cvpgrad_evaluate(value,printsum,generalized)
                         if( printsum ) call ffdev_err_cvpgrad_print_cvs(geo,i,j,cvmm)
                     end block
                 else
-                    call ffdev_err_cvpgrad_project(geo,mm,qm,diff,n)
+                    if( do_sia ) then
+                        call ffdev_err_cvpgrad_project(geo,mm,qm,diff,n,transform)
+                        denom = 3*geo%natoms
+                    else
+                        call ffdev_err_cvpgrad_project(geo,mm,qm,diff,n)
+                    end if
                     if( n == 0 ) cycle
                     if( printsum ) write(DEV_OUT,30) i,j,geo%weight,n,mm,qm,diff
                 end if
+                if( do_sia ) call ffdev_sia_gradient_block(sia,sets(i)%top,geo,i,j,denom,transform=transform)
                 value = value + geo%weight*diff**2
                 count = count + 1
             end associate
@@ -330,6 +368,14 @@ subroutine ffdev_err_cvpgrad_evaluate(value,printsum,generalized)
         end if
         if( count == 0 ) write(DEV_OUT,45)
         write(DEV_OUT,50) value
+    end if
+
+    if( do_sia ) then
+        if( generalized ) then
+            call ffdev_sia_report(sia,'CVpGrad (generalized CVs)',real(count,DEVDP),print_matrix,summary)
+        else
+            call ffdev_sia_report(sia,'CVpGrad (Cartesian CV basis)',real(count,DEVDP),print_matrix,summary)
+        end if
     end if
 
  5 format('# CV projected gradient errors')

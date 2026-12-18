@@ -109,6 +109,37 @@ subroutine ffdev_gradient_all(top,geo,skipnb)
 end subroutine ffdev_gradient_all
 
 ! ==============================================================================
+! Mixed derivatives d(grad E)/dp in Cartesian order x1,y1,z1,... .
+! Differentiate the analytical parameter derivatives at fixed parameters.
+subroutine ffdev_gradient_pgrad(top,geo,pgrd,skipnb)
+    use ffdev_topology_dat, only: TOPOLOGY
+    use ffdev_energy, only: ffdev_energy_pgrad
+    implicit none
+    type(TOPOLOGY) :: top
+    type(GEOMETRY),intent(in) :: geo
+    real(DEVDP),intent(out) :: pgrd(:,:)
+    logical,optional :: skipnb
+    type(GEOMETRY) :: work
+    real(DEVDP),parameter :: h = 1.0d-5 ! Angstrom
+    real(DEVDP),allocatable :: plus(:),minus(:)
+    integer :: i,j
+
+    allocate(work%crd(3,geo%natoms),plus(size(pgrd,2)),minus(size(pgrd,2)))
+    work%crd = geo%crd
+    do i=1,geo%natoms
+        do j=1,3
+            work%crd(j,i) = geo%crd(j,i)+h
+            call ffdev_energy_pgrad(top,work,plus,skipnb)
+            work%crd(j,i) = geo%crd(j,i)-h
+            call ffdev_energy_pgrad(top,work,minus,skipnb)
+            work%crd(j,i) = geo%crd(j,i)
+            pgrd(3*(i-1)+j,:) = (plus-minus)/(2*h)
+        end do
+    end do
+    deallocate(work%crd)
+end subroutine ffdev_gradient_pgrad
+
+! ==============================================================================
 ! subroutine ffdev_gradient_num_all
 ! ==============================================================================
 
