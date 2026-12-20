@@ -26,36 +26,124 @@ module ffdev_siapoints_control
 
 contains
 
-subroutine ffdev_siapoints_ctrl_files(fin)
-    type(PRMFILE_TYPE) :: fin
-    logical :: found
+!===============================================================================
+! subroutine ffdev_siapoints_ctrl_files
+!===============================================================================
 
-    call ffdev_utils_heading(DEV_OUT,'[files]','=')
-    if( prmfile_open_section(fin,'files') ) then
-        found = prmfile_get_string_by_key(fin,'points',PointsName)
-        found = prmfile_get_string_by_key(fin,'metrics',MetricsName)
+subroutine ffdev_siapoints_ctrl_files(fin)
+
+    type(PRMFILE_TYPE)  :: fin
+    ! --------------------------------------------------------------------------
+
+    write(DEV_OUT,'(/,a)') '=== [files] ===================================================================='
+
+    if(.not. prmfile_open_section(fin,'files')) then
+        write (DEV_OUT,15) trim(PointsDir)
+        write (DEV_OUT,25) trim(MetricsName)
+        return
     end if
-    write(DEV_OUT,'(2a)') 'Selected points (points)                = ',trim(PointsName)
-    write(DEV_OUT,'(2a)') 'Metrics file (metrics)                  = ',trim(MetricsName)
-    if( PointsName == MetricsName ) call ffdev_utils_exit(DEV_ERR,1,'Specify different points and metrics files.')
+
+    if( prmfile_get_string_by_key(fin,'points', PointsDir)) then
+        write (DEV_OUT,10) trim(PointsDir)
+    else
+        write (DEV_OUT,15) trim(PointsDir)
+    end if
+
+    if( prmfile_get_string_by_key(fin,'metrics', MetricsName)) then
+        write (DEV_OUT,20) trim(MetricsName)
+    else
+        write (DEV_OUT,25) trim(MetricsName)
+    end if
+
+    if( prmfile_get_string_by_key(fin,'uncertainty',UncertaintyName) ) then
+        write(DEV_OUT,'(2a)') 'Parameter uncertainty (uncertainty)   = ',trim(UncertaintyName)
+        if( UncertaintyName == MetricsName .or. UncertaintyName == PointsDir ) then
+            call ffdev_utils_exit(DEV_ERR,1,'Specify a separate uncertainty path.')
+        end if
+    end if
+
+    if( PointsDir == MetricsName ) call ffdev_utils_exit(DEV_ERR,1,'Specify separate points and metrics paths.')
+
+10 format('Selected points directory (points)     = ',a)
+15 format('Selected points directory (points)     = ',a12,'                  (default)')
+20 format('Metrics file (metrics)                 = ',a)
+25 format('Metrics file (metrics)                 = ',a12,'                  (default)')
+
 end subroutine
+
+!===============================================================================
+! subroutine ffdev_siapoints_ctrl_control
+!===============================================================================
 
 subroutine ffdev_siapoints_ctrl_control(fin)
-    type(PRMFILE_TYPE) :: fin
-    logical :: found
 
-    call ffdev_utils_heading(DEV_OUT,'[control]','=')
-    if( .not.prmfile_open_section(fin,'control') ) call ffdev_utils_exit(DEV_ERR,1,'Missing [control] section.')
-    if( .not.prmfile_get_integer_by_key(fin,'finalsize',FinalSize) ) then
-        call ffdev_utils_exit(DEV_ERR,1,'Specify finalsize in [control].')
+    type(PRMFILE_TYPE) :: fin
+    ! --------------------------------------------------------------------------
+
+    write(DEV_OUT,'(/,a)') '=== [control] =================================================================='
+
+    if(.not. prmfile_open_section(fin,'control')) then
+        write (DEV_OUT,15) trim(EnergyMode)
+        write (DEV_OUT,55) trim(Design)
+        write (DEV_OUT,25) FinalSize
+        write (DEV_OUT,35) BatchSize
+        write (DEV_OUT,45) prmfile_onoff(KeepBase)
+        return
     end if
-    found = prmfile_get_integer_by_key(fin,'batchsize',BatchSize)
-    found = prmfile_get_logical_by_key(fin,'keepbase',KeepBase)
-    if( FinalSize < 1 ) call ffdev_utils_exit(DEV_ERR,1,'finalsize must be positive.')
+
+    if( prmfile_get_string_by_key(fin,'energymode',EnergyMode) ) then
+        write (DEV_OUT,10) trim(EnergyMode)
+    else
+        write (DEV_OUT,15) trim(EnergyMode)
+    end if
+
+    if( prmfile_get_string_by_key(fin,'design',Design) ) then
+        write (DEV_OUT,50) trim(Design)
+    else
+        write (DEV_OUT,55) trim(Design)
+    end if
+
+    if( Design /= 'd-optimal' .and. Design /= 'e-optimal' ) then
+        call ffdev_utils_exit(DEV_ERR,1,'design must be d-optimal or e-optimal.')
+    end if
+
+    if( prmfile_get_integer_by_key(fin,'finalsize', FinalSize)) then
+        write (DEV_OUT,20) FinalSize
+    else
+        write (DEV_OUT,25) FinalSize
+    end if
+    if( FinalSize == 0 ) call ffdev_utils_exit(DEV_ERR,1,'finalsize cannot be zero.')
+
+     if( prmfile_get_integer_by_key(fin,'batchsize', BatchSize)) then
+        write (DEV_OUT,30) BatchSize
+    else
+        write (DEV_OUT,35) BatchSize
+    end if
     if( BatchSize < 1 ) call ffdev_utils_exit(DEV_ERR,1,'batchsize must be positive.')
-    write(DEV_OUT,'(a,i0)') 'Number of selected points (finalsize)  = ',FinalSize
-    write(DEV_OUT,'(a,i0)') 'Reporting interval (batchsize)         = ',BatchSize
-    write(DEV_OUT,'(2a)')   'Keep base points (keepbase)            = ',trim(prmfile_onoff(KeepBase))
+
+     if( prmfile_get_logical_by_key(fin,'keepbase', KeepBase)) then
+        write (DEV_OUT,40) prmfile_onoff(KeepBase)
+    else
+        write (DEV_OUT,45) prmfile_onoff(KeepBase)
+    end if
+
+10 format('Energy mode (energymode)               = ',a12)
+15 format('Energy mode (energymode)               = ',a12,'                  (default)')
+
+50 format('Design (design)                        = ',a12)
+55 format('Design (design)                        = ',a12,'                  (default)')
+
+20 format('Number of selected points (finalsize)  = ',i12)
+25 format('Number of selected points (finalsize)  = ',i12,'                  (default)')
+
+30 format('Reporting interval (batchsize)         = ',i12)
+35 format('Reporting interval (batchsize)         = ',i12,'                  (default)')
+
+40 format('Keep base points (keepbase)            = ',a12)
+45 format('Keep base points (keepbase)            = ',a12,'                  (default)')
+
 end subroutine
+
+!===============================================================================
 
 end module ffdev_siapoints_control

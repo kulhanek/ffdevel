@@ -25,6 +25,8 @@ implicit none
 private
 public :: SIA_TYPE, SIA_BLOCK, SIA_SPECTRUM, SIA_GAIN
 
+character(*),parameter,public :: SIA_HEADER = '#   ID ST   Iden Realm         TI   TJ   TK   TL  PN'
+character(*),parameter,public :: SIA_RULE   = '# ---- -- ------ ----------- ---- ---- ---- ---- ---'
 real(DEVDP),parameter,public :: SIA_WEAK_RATIO = 1.0d-3
 
 ! ------------------------------------------------------------------------------
@@ -33,11 +35,13 @@ type SIA_BLOCK
     ! Accept either raw sensitivity rows or their compact equivalent diag(sigma)*V^T.
     real(DEVDP),allocatable     :: rows(:,:)
     integer,allocatable         :: ids(:)
-    character(32),allocatable   :: labels(:)
+    character(len(SIA_HEADER)),allocatable :: labels(:)
     integer                     :: nobs = 0
     logical                     :: numerical = .false.
     character(80)               :: name = ''
     real(DEVDP)                 :: weight = 1.0d0
+    ! Penalty denominator, applied only when forming the normalized objective.
+    real(DEVDP)                 :: normalizer = 1.0d0
 end type
 
 ! ------------------------------------------------------------------------------

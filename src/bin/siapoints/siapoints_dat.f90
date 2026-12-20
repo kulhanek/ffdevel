@@ -16,12 +16,26 @@
 ! ==============================================================================
 
 module ffdev_siapoints_dat
-    use ffdev_sizes, only: MAX_PATH
-    implicit none
 
-    character(MAX_PATH) :: PointsName = 'selected.pts'
-    character(MAX_PATH) :: MetricsName = 'metrics.dat'
-    integer             :: FinalSize
-    integer             :: BatchSize = 100
-    logical             :: KeepBase = .false.
+use ffdev_sizes, only: MAX_PATH
+implicit none
+
+! ------------------------------------------------------------------------------
+
+!=== [files] ====================================================================
+
+character(MAX_PATH) :: PointsDir    = 'selected'
+character(MAX_PATH) :: MetricsName  = 'metrics.dat'
+character(MAX_PATH) :: UncertaintyName = ''
+
+!=== [control] =================================================================
+
+character(MAX_PATH) :: EnergyMode   = 'auto'        ! auto, absolute, centered, relative
+character(MAX_PATH) :: Design       = 'd-optimal'   ! d-optimal or e-optimal
+integer             :: FinalSize    = -1            ! < 0 == base points
+integer             :: BatchSize    = 100
+logical             :: KeepBase     = .false.
+
+! ------------------------------------------------------------------------------
+
 end module ffdev_siapoints_dat

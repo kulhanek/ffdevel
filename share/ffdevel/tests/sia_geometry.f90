@@ -175,7 +175,8 @@ contains
             call impr%set_title_errfce()
             impr%LockToPhase = .true.
             call impr%print_sia_summary_errfce()
-            if( abs(norm2(impr%SIAInfo%rows)-DEV_R2D) > 1.0d-9 ) error stop 'locked improper phase'
+            if( impr%SIAInfo%normalizer /= point%weight ) error stop 'improper penalty denominator'
+            if( abs(norm2(impr%SIAInfo%rows)-sqrt(point%weight)*DEV_R2D) > 1.0d-9 ) error stop 'locked improper phase'
 
             t%nfragments = 2
             t%nb_size = 1
@@ -188,7 +189,7 @@ contains
             call nb%init_errfce()
             call nb%set_title_errfce()
             call nb%print_sia_summary_errfce()
-            if( abs(norm2(nb%SIAInfo%rows)-2.0d0) > 1.0d-9 ) error stop 'interfragment weight'
+            if( abs(norm2(nb%SIAInfo%rows)/sqrt(nb%SIAInfo%normalizer)-2.0d0) > 1.0d-9 ) error stop 'interfragment weight'
             close(DEV_OUT)
             DEV_OUT = saved
         end associate

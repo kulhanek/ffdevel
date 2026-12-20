@@ -17,7 +17,7 @@
 
 module ffdev_sia_core
 
-use ffdev_sia_dat, only: SIA_TYPE, SIA_BLOCK
+use ffdev_sia_dat, only: SIA_TYPE, SIA_BLOCK, SIA_HEADER
 use ffdev_sia_analysis, only: ffdev_sia_diagnostics
 use ffdev_constants
 use ffdev_variables, only: DEV_OUT
@@ -26,6 +26,7 @@ use ffdev_geometry_dat, only: GEOMETRY
 
 implicit none
 private
+public :: ffdev_sia_parameter_label
 public :: ffdev_sia_init, ffdev_sia_add_block, ffdev_sia_report
 public :: ffdev_sia_geometry_response, ffdev_sia_geometry_block
 public :: ffdev_sia_energy_row, ffdev_sia_gradient_block
@@ -347,14 +348,44 @@ subroutine ffdev_sia_geometry_block(sia,response,jac,weight,iset,igeo,phase)
 end subroutine ffdev_sia_geometry_block
 
 ! ==============================================================================
+! function ffdev_sia_parameter_label
+! ==============================================================================
+
+function ffdev_sia_parameter_label(id) result(label)
+
+    use ffdev_parameters_dat, only: params,types
+    use ffdev_parameters, only: ffdev_parameters_get_realm_name
+
+    implicit none
+    integer,intent(in)          :: id
+    character(len(SIA_HEADER))  :: label
+    ! -------------------------------------------
+    integer                     :: atom(4),j
+    character(4)                :: names(4)
+    character(6)                :: identity
+    ! --------------------------------------------------------------------------
+
+    associate(p => params(id))
+        identity = '  ----'
+        if( p%identity > 0 ) write(identity,'(i6)') p%identity
+        atom = [p%ti,p%tj,p%tk,p%tl]
+        names = '--'
+        do j=1,4
+            if( atom(j) > 0 ) names(j) = types(atom(j))%name
+        end do
+        write(label,'(i6,1x,l2,1x,a6,1x,a11,4(1x,a4),1x,i3)') id,p%enabled,identity, &
+            adjustl(ffdev_parameters_get_realm_name(p%realm)),adjustr(names),p%pn
+    end associate
+
+end function ffdev_sia_parameter_label
+
+! ==============================================================================
 ! subroutine ffdev_sia_report
 ! ==============================================================================
 
 subroutine ffdev_sia_report(sia,title,normalizer,print_matrix,summary)
 
-    use ffdev_parameters_dat, only: params
-    use ffdev_parameters, only: ffdev_parameters_get_realm_name
-    
+    implicit none
     type(SIA_TYPE),intent(in)               :: sia
     character(*),intent(in)                 :: title
     real(DEVDP),intent(in)                  :: normalizer
@@ -363,10 +394,13 @@ subroutine ffdev_sia_report(sia,title,normalizer,print_matrix,summary)
     ! --------------------------------------------
     logical                                 :: show_matrix
     real(DEVDP),allocatable                 :: jac(:,:)
-    integer                                 :: m,n,i,k
+    integer                                 :: m,n,i
+    character(len(SIA_HEADER)),allocatable  :: labels(:)
     ! --------------------------------------------------------------------------
 
-    write(DEV_OUT,'(/,3a)') '# ',trim(title),' sensitivity and identifiability analysis (SIA)'
+    write(DEV_OUT,'(/,a)') '# =============================================================================='
+    write(DEV_OUT,'(3a)')  '# ',trim(title),' sensitivity and identifiability analysis (SIA)'
+    write(DEV_OUT,'(a)')   '# =============================================================================='
     if( sia%relaxed ) then
         write(DEV_OUT,'(a)') '# Optimized coordinates, including restraints. Overall penalty weight excluded.'
         write(DEV_OUT,'(a)') '# Mixed derivatives by central differences (h = 1e-5 Angstrom).'
@@ -395,31 +429,25 @@ subroutine ffdev_sia_report(sia,title,normalizer,print_matrix,summary)
     end if
     ! LAPACK overwrites its input. Keep the unnormalized rows reusable.
     allocate(jac(m,n))
-    jac = sia%jac(:m,:)/sqrt(normalizer)
+    jac = sia%jac(:m,:)
     write(DEV_OUT,'(a,i0,a,i0)') '# Sensitivity matrix rows = ',m,', columns = ',n
-    write(DEV_OUT,'(a)') '# Column  Global ID  Realm  Term'
+    allocate(labels(n))
     do i=1,n
-        k = sia%ids(i)
-        write(DEV_OUT,'(2i10,1x,a,1x,i0)') i,k,trim(ffdev_parameters_get_realm_name(params(k)%realm)),params(k)%pn
+        labels(i) = ffdev_sia_parameter_label(sia%ids(i))
     end do
     show_matrix = .false.
     if( present(print_matrix) ) show_matrix = print_matrix
     if( show_matrix ) then
         write(DEV_OUT,'(a)') '# Set  Geometry  Component  Weighted residual derivatives in column order'
+        write(DEV_OUT,'(a24,*(1x,i16))') '# Global ID',sia%ids
         do i=1,m
-            write(DEV_OUT,'(3i8,*(1x,es16.8))') sia%source(:,i),jac(i,:)
+            write(DEV_OUT,'(3i8,*(1x,es16.8))') sia%source(:,i),jac(i,:)/sqrt(normalizer)
         end do
     end if
-    call ffdev_sia_diagnostics(jac,sia%ids,sia%numerical,summary)
+    call ffdev_sia_diagnostics(jac,sia%ids,sia%numerical,summary,normalizer,labels)
     if( present(summary) ) then
         summary%name = title
-        allocate(summary%labels(n))
-        do i=1,n
-            k = sia%ids(i)
-            summary%labels(i) = trim(ffdev_parameters_get_realm_name(params(k)%realm))
-            if( params(k)%pn > 0 ) write(summary%labels(i),'(a," n=",i0)') &
-                trim(ffdev_parameters_get_realm_name(params(k)%realm)),params(k)%pn
-        end do
+        call move_alloc(labels,summary%labels)
     end if
 
 end subroutine ffdev_sia_report

@@ -391,6 +391,7 @@ subroutine ffdev_errors_sia_summary()
             blocks(nb)%name = err%SIAInfo%name
             blocks(nb)%nobs = err%SIAInfo%nobs
             blocks(nb)%numerical = err%SIAInfo%numerical
+            blocks(nb)%rows = blocks(nb)%rows/sqrt(err%SIAInfo%normalizer)
             blocks(nb)%weight = weight
         end associate
     end do

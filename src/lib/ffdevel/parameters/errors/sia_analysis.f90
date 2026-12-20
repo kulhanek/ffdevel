@@ -19,7 +19,7 @@
 ! candidate observations using the same stacked-Jacobian calculations.
 module ffdev_sia_analysis
 
-use ffdev_sia_dat, only: SIA_BLOCK, SIA_SPECTRUM, SIA_GAIN, SIA_WEAK_RATIO
+use ffdev_sia_dat, only: SIA_BLOCK, SIA_SPECTRUM, SIA_GAIN, SIA_WEAK_RATIO, SIA_HEADER, SIA_RULE
 use ffdev_constants
 use ffdev_variables, only: DEV_OUT
 
@@ -247,7 +247,7 @@ subroutine ffdev_sia_compare(blocks,result)
     type(SIA_GAIN),allocatable              :: gain(:)
     integer                                 :: i,j,n,info
     character(14)                           :: d,r,c,names(size(blocks))
-    character(32)                           :: parameter
+    character(len(SIA_HEADER))              :: parameter
     character(48)                           :: combination
     integer                                 :: pos
     ! --------------------------------------------------------------------------
@@ -329,11 +329,15 @@ subroutine ffdev_sia_compare(blocks,result)
     write(DEV_OUT,'(a)') '# Each column gives the percentage drop in local standard deviation when that penalty is added back.'
     write(DEV_OUT,'(a)') '# Assumes appropriate weights and identifiable parameters in both fits. Columns do not add to 100%.'
     write(DEV_OUT,'(a)') '# New = newly identifiable. NA = still unidentifiable. Comparisons use fixed coordinates and weights.'
-    write(DEV_OUT,'(a11,2x,a20,*(1x,a14))') '# Global ID','Parameter           ',adjustr(names)
+    write(DEV_OUT,'(a,*(1x,a14))') SIA_HEADER,adjustr(names)
+    write(DEV_OUT,'(a)') SIA_RULE//repeat(' --------------',size(blocks))
     do j=1,n
-        parameter = ''
-        if( allocated(blocks(1)%labels) ) parameter = blocks(1)%labels(j)
-        write(DEV_OUT,'(i11,2x,a20)',advance='no') blocks(1)%ids(j),parameter(:20)
+        if( allocated(blocks(1)%labels) ) then
+            parameter = blocks(1)%labels(j)
+        else
+            write(parameter,'(i6)') blocks(1)%ids(j)
+        end if
+        write(DEV_OUT,'(a)',advance='no') parameter
         do i=1,size(blocks)
             d = percent(gain(i)%reduction(j))
             if( gain(i)%reduction(j) == -2.0d0 ) d = 'New'
@@ -445,30 +449,41 @@ end subroutine ffdev_sia_compare
 ! retain a compact Jacobian for the combined analysis.
 ! ==============================================================================
 
-subroutine ffdev_sia_diagnostics(jac,ids,numerical,summary)
+subroutine ffdev_sia_diagnostics(jac,ids,numerical,summary,normalizer,labels)
+
+    character(*),optional,intent(in)        :: labels(:)
+    real(DEVDP),optional,intent(in)         :: normalizer
 
     real(DEVDP),intent(inout)               :: jac(:,:)
     integer,intent(in)                      :: ids(:)
     logical,intent(in)                      :: numerical
     type(SIA_BLOCK),optional,intent(out)    :: summary
     ! --------------------------------------------
-    integer                                 :: m,n,i,j,info,rank
-    real(DEVDP),allocatable                 :: norms(:),sigma(:),vt(:,:)
-    real(DEVDP)                             :: tol,vif,rel_tol
+    integer                                 :: m,n,i,j,info,rank,partner
+    real(DEVDP),allocatable                 :: norms(:),sigma(:),vt(:,:),corr(:,:)
+    real(DEVDP)                             :: tol,vif,rel_tol,denom,fraction,max_corr
+    character(16)                           :: vif_value
+    character(6)                            :: isf_value,angle_value,corr_value
+    character(10)                           :: corr_id
     logical,allocatable                     :: identifiable(:)
+    character(len(SIA_HEADER))              :: row(size(ids))
     ! --------------------------------------------------------------------------
 
     m = size(jac,1)
     n = size(jac,2)
+    denom = 1
+    if( present(normalizer) ) denom = normalizer
     allocate(norms(n),sigma(n),vt(n,n),identifiable(n))
     do j=1,n
-        norms(j) = norm2(jac(:,j))
+        norms(j) = norm2(jac(:,j))/sqrt(denom)
+        if( present(labels) ) then
+            row(j) = labels(j)
+        else
+            write(row(j),'(i6)') ids(j)
+        end if
     end do
-    write(DEV_OUT,'(a)') '# Global ID  Sensitivity norm (L2)'
-    do j=1,n
-        write(DEV_OUT,'(i10,1x,es16.8)') ids(j),norms(j)
-    end do
-    write(DEV_OUT,'(a)') '# Sensitivity correlation (uncentered), global IDs. NA denotes undefined entries.'
+    ! DGESVD overwrites jac before the sensitivity table can be printed.
+    allocate(corr(n,n))
     call correlations(jac,norms > 0.0d0)
 
     ! Request all right singular vectors, including the null space when m < n.
@@ -481,6 +496,7 @@ subroutine ffdev_sia_diagnostics(jac,ids,numerical,summary)
     ! The left singular vectors cancel in J^T J. Keep all modes until
     ! the stacked fit sets a common numerical rank tolerance.
     if( present(summary) ) then
+        summary%normalizer = denom
         summary%nobs = m
         summary%numerical = numerical
         summary%ids = ids
@@ -490,11 +506,71 @@ subroutine ffdev_sia_diagnostics(jac,ids,numerical,summary)
         end do
     end if
 
+    ! Only the penalty report uses normalized singular values.
+    sigma = sigma/sqrt(denom)
     rel_tol = epsilon(1.0d0)*max(m,n)
     ! Central differences have a higher noise floor than analytical energy rows.
     if( numerical ) rel_tol = max(rel_tol,sqrt(epsilon(1.0d0)))
     tol = rel_tol*sigma(1)
     rank = count(sigma > tol)
+
+    ! Keep the original right singular vectors for the weak and null modes.
+    do i=1,rank
+        jac(i,:) = vt(i,:)*(sigma(1)/sigma(i))
+    end do
+    ! Covariance is proportional to V diag(1/sigma**2) V^T. A parameter
+    ! with a component in the null space has unbounded variance.
+    write(DEV_OUT,'(/,a)') '# Parameter Sensitivity and Identifiability Summary'
+    write(DEV_OUT,'(a)') '# L2Norm = sensitivity norm, VIF = uncentered variance inflation factor'
+    write(DEV_OUT,'(a)') '# ISF[%] = 100/sqrt(VIF), Angle = asin(ISF/100) in degrees, ISM = L2Norm*ISF/100'
+    write(DEV_OUT,'(a)') '# MaxCorr = strongest signed sensitivity correlation, CorrPar = corresponding global ID'
+    write(DEV_OUT,'(a,2(1x,a16),2(1x,a6),1x,a16,1x,a7,1x,a10)') SIA_HEADER, &
+        'L2Norm','VIF','ISF[%]','Angle','ISM','MaxCorr','CorrPar'
+    write(DEV_OUT,'(a)') SIA_RULE//repeat(' ----------------',2)//' ------ ------ ----------------  ------ ----------'
+    do j=1,n
+        identifiable(j) = norms(j) > 0.0d0 .and. norm2(vt(rank+1:n,j)) <= rel_tol
+        fraction = 0.0d0
+        if( identifiable(j) ) then
+            vif = ((norms(j)/sigma(1))*norm2(jac(:rank,j)))**2
+            vif = max(1.0d0,vif)
+            fraction = 1.0d0/sqrt(vif)
+            write(vif_value,'(f16.2)') vif
+        else
+            write(vif_value,'(a16)') 'Inf'
+        end if
+        if( norms(j) > 0.0d0 ) then
+            write(isf_value,'(f6.1)') 100.0d0*fraction
+            write(angle_value,'(f6.1)') asin(fraction)/DEV_D2R
+        else
+            write(isf_value,'(a6)') 'NA'
+            angle_value = isf_value
+        end if
+
+        ! Skip undefined correlations and keep the first partner in a tie.
+        partner = 0
+        max_corr = 0.0d0
+        if( norms(j) > 0.0d0 ) then
+            do i=1,n
+                if( i == j .or. norms(i) == 0.0d0 ) cycle
+                if( partner /= 0 .and. abs(corr(i,j)) <= abs(max_corr) ) cycle
+                partner = i
+                max_corr = corr(i,j)
+            end do
+        end if
+        if( partner > 0 ) then
+            write(corr_value,'(f6.3)') max_corr
+            write(corr_id,'(i10)') ids(partner)
+        else
+            write(corr_value,'(a6)') 'NA'
+            write(corr_id,'(a10)') 'NA'
+        end if
+        write(DEV_OUT,'(a,1x,es16.8,3(1x,a),1x,es16.8,2x,a,1x,a)') row(j),norms(j),vif_value, &
+            isf_value,angle_value,norms(j)*fraction,corr_value,corr_id
+    end do
+
+    write(DEV_OUT,'(/,a)') '# Sensitivity correlation (uncentered)'
+    call print_correlations(norms > 0.0d0)
+
     write(DEV_OUT,'(a,es16.8)') '# SVD rank tolerance = ',tol
     write(DEV_OUT,'(a,i0,a,i0)') '# Numerical rank = ',rank,' of ',n
     write(DEV_OUT,'(a,f6.2,a)') '# Identifiable combinations = ',100.0d0*rank/n,'%'
@@ -507,7 +583,13 @@ subroutine ffdev_sia_diagnostics(jac,ids,numerical,summary)
     do i=1,n
         write(DEV_OUT,'(i6,1x,es16.8)') i,sigma(i)
     end do
+
+    call correlations(jac(:rank,:),identifiable)
+    write(DEV_OUT,'(a)') '# Parameter estimate correlation from SVD, global IDs. NA denotes unidentifiable parameters.'
+    call print_correlations(identifiable)
+
     write(DEV_OUT,'(a)') '# Poorly determined combinations in native units. Right singular vectors in column order.'
+    write(DEV_OUT,'(a11,*(1x,i16))') '# Global ID',ids
     write(DEV_OUT,'(a,es10.3)') '# Weak if sigma / sigma_max <= ',SIA_WEAK_RATIO
     do i=1,n
         if( i > rank ) then
@@ -519,28 +601,10 @@ subroutine ffdev_sia_diagnostics(jac,ids,numerical,summary)
         end if
     end do
 
-    ! Covariance is proportional to V diag(1/sigma**2) V^T. A parameter
-    ! with a component in the null space has unbounded variance.
-    write(DEV_OUT,'(a)') '# Global ID  Variance inflation factor (VIF, uncentered)'
-    do j=1,n
-        identifiable(j) = norms(j) > 0.0d0 .and. norm2(vt(rank+1:n,j)) <= rel_tol
-        if( .not. identifiable(j) ) then
-            write(DEV_OUT,'(i10,a)') ids(j),' Inf (unidentifiable)'
-            cycle
-        end if
-        vt(1:rank,j) = vt(1:rank,j)*(sigma(1)/sigma(1:rank))
-        vif = ((norms(j)/sigma(1))*norm2(vt(1:rank,j)))**2
-        write(DEV_OUT,'(i10,1x,es16.8)') ids(j),vif
-    end do
-    write(DEV_OUT,'(a)') '# Parameter estimate correlation from SVD, global IDs. NA denotes unidentifiable parameters.'
-    call correlations(vt(1:rank,:),identifiable)
-
 contains
 
     ! ==============================================================================
     ! subroutine correlations
-    ! Print normalized column products for the sensitivity or covariance matrix.
-    ! Skip pairs involving a column without a defined correlation.
     ! ==============================================================================
 
     subroutine correlations(matrix,valid)
@@ -548,28 +612,48 @@ contains
         real(DEVDP),intent(in)      :: matrix(:,:)
         logical,intent(in)          :: valid(:)
         ! --------------------------------------------
-        real(DEVDP)                 :: lengths(n),rho
+        real(DEVDP)                 :: lengths(n)
         integer                     :: a,b
         ! --------------------------------------------------------------------------
 
-        write(DEV_OUT,'(10x,*(i13))') ids
         do a=1,n
-            if( valid(a) ) lengths(a) = norm2(matrix(:,a))
+            if( .not. valid(a) ) cycle
+            lengths(a) = norm2(matrix(:,a))
+            do b=1,a
+                if( .not. valid(b) ) cycle
+                corr(a,b) = dot_product(matrix(:,a)/lengths(a),matrix(:,b)/lengths(b))
+                corr(b,a) = corr(a,b)
+            end do
         end do
+
+    end subroutine correlations
+
+    ! ==============================================================================
+    ! subroutine print_correlations
+    ! ==============================================================================
+
+    subroutine print_correlations(valid)
+
+        logical,intent(in)          :: valid(:)
+        ! --------------------------------------------
+        integer                     :: a,b
+        ! --------------------------------------------------------------------------
+
+        write(DEV_OUT,'(a,*(i7))') SIA_HEADER,ids
+        write(DEV_OUT,'(a)') SIA_RULE//repeat(' ------',n)
         do a=1,n
-            write(DEV_OUT,'(i10)',advance='no') ids(a)
+            write(DEV_OUT,'(a)',advance='no') row(a)
             do b=1,n
                 if( valid(a) .and. valid(b) ) then
-                    rho = dot_product(matrix(:,a)/lengths(a),matrix(:,b)/lengths(b))
-                    write(DEV_OUT,'(f13.8)',advance='no') rho
+                    write(DEV_OUT,'(f7.3)',advance='no') corr(a,b)
                 else
-                    write(DEV_OUT,'(a13)',advance='no') 'NA'
+                    write(DEV_OUT,'(a7)',advance='no') 'NA'
                 end if
             end do
             write(DEV_OUT,*)
         end do
 
-    end subroutine correlations
+    end subroutine print_correlations
 
 end subroutine ffdev_sia_diagnostics
 
