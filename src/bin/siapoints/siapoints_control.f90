@@ -83,6 +83,8 @@ end subroutine
 
 subroutine ffdev_siapoints_ctrl_control(fin)
 
+    use ffdev_parameters_dat
+
     type(PRMFILE_TYPE) :: fin
     ! --------------------------------------------------------------------------
 
@@ -94,6 +96,7 @@ subroutine ffdev_siapoints_ctrl_control(fin)
         write (DEV_OUT,25) FinalSize
         write (DEV_OUT,35) BatchSize
         write (DEV_OUT,45) prmfile_onoff(KeepBase)
+        write(DEV_OUT,65) prmfile_onoff(OnlyDefinedDihItems)
         return
     end if
 
@@ -133,20 +136,29 @@ subroutine ffdev_siapoints_ctrl_control(fin)
         write (DEV_OUT,45) prmfile_onoff(KeepBase)
     end if
 
-10 format('Energy mode (energymode)               = ',a12)
-15 format('Energy mode (energymode)               = ',a12,'                  (default)')
+    if( prmfile_get_logical_by_key(fin,'dih_only_defined', OnlyDefinedDihItems)) then
+        write(DEV_OUT,60) prmfile_onoff(OnlyDefinedDihItems)
+    else
+        write(DEV_OUT,65) prmfile_onoff(OnlyDefinedDihItems)
+    end if
 
-50 format('Design (design)                        = ',a12)
-55 format('Design (design)                        = ',a12,'                  (default)')
+10 format('Energy mode (energymode)                  = ',a12)
+15 format('Energy mode (energymode)                  = ',a12,'                (default)')
 
-20 format('Number of selected points (finalsize)  = ',i12)
-25 format('Number of selected points (finalsize)  = ',i12,'                  (default)')
+50 format('Design (design)                           = ',a12)
+55 format('Design (design)                           = ',a12,'                (default)')
 
-30 format('Reporting interval (batchsize)         = ',i12)
-35 format('Reporting interval (batchsize)         = ',i12,'                  (default)')
+20 format('Number of selected points (finalsize)     = ',i12)
+25 format('Number of selected points (finalsize)     = ',i12,'                (default)')
 
-40 format('Keep base points (keepbase)            = ',a12)
-45 format('Keep base points (keepbase)            = ',a12,'                  (default)')
+30 format('Reporting interval (batchsize)            = ',i12)
+35 format('Reporting interval (batchsize)            = ',i12,'                (default)')
+
+40 format('Keep base points (keepbase)               = ',a12)
+45 format('Keep base points (keepbase)               = ',a12,'                (default)')
+
+60 format ('Use defined dih items (dih_only_defined) = ',a12)
+65 format ('Use defined dih items (dih_only_defined) = ',a12,'                (default)')
 
 end subroutine
 
