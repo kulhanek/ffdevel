@@ -69,11 +69,11 @@ subroutine ffdev_siapoints_ctrl_files(fin)
     end if
 
 10 format('Selected points directory (points)     = ',a)
-15 format('Selected points directory (points)     = ',a12,'                  (default)')
+15 format('Selected points directory (points)     = ',a22,'        (default)')
 20 format('Metrics file (metrics)                 = ',a)
-25 format('Metrics file (metrics)                 = ',a12,'                  (default)')
+25 format('Metrics file (metrics)                 = ',a22,'        (default)')
 30 format('Parameters file (parameters)           = ',a)
-35 format('Parameters file (parameters)           = ',a12,'                  (default)')
+35 format('Parameters file (parameters)           = ',a22,'        (default)')
 
 end subroutine
 
