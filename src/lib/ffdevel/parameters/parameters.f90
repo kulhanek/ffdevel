@@ -44,6 +44,7 @@ subroutine ffdev_parameters_init()
     if( Verbosity .ge. DEV_VERBOSITY_MEDIUM ) then
         DEV_OUT = DEV_STD_OUTPUT
     else
+        call ffdev_utils_open(DEV_NULL,'/dev/null','O')
         DEV_OUT = DEV_NULL
     end if
 

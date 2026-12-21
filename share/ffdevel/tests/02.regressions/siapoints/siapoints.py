@@ -103,6 +103,7 @@ with tempfile.TemporaryDirectory() as tmp:
     targets = "{TARGETS}\n[SET]\ntopology sys.stop\npoints scan-base.pts\npoints scan.pts\n"
     (work / "default.in").write_text("[control]\nfinalsize 1\n" + targets)
     subprocess.check_output([exe, "default.in"], cwd=work)
+    assert not (work / "fort.456").exists()
     assert len(records(work / "selected/siapoints-000001.pts")) == 1
     assert len((work / "parameters.dat").read_text().splitlines()) == 5
     assert len((work / "metrics.dat").read_text().splitlines()) == 5
