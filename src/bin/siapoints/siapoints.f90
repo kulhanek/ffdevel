@@ -190,7 +190,7 @@ subroutine build_rows(s)
     
     write(DEV_OUT,'(/,a,i0,a,i0)') '# Parameters = ',n,'  Protected points = ',count(fixed)
     write(DEV_OUT,'(a,i0)') '# Base restraint count = ',baseline
-    
+
 end subroutine build_rows
 
 ! ==============================================================================
@@ -437,7 +437,9 @@ subroutine reduce(s)
                 retention = ieee_value(0.0d0,ieee_quiet_nan)
                 if( initial_min > 0 ) retention = (sigma_min/initial_min)**2
                 eta_e = ieee_value(0.0d0,ieee_quiet_nan)
-                if( base_min > 0 ) eta_e = (sigma_min/base_min)**2*(real(nbase,DEVDP)/m)
+                if( base_min > 0.0d0 .and. base_weight > 0.0d0 ) then
+                    eta_e = (sigma_min/base_min)**2 * (base_weight/total)
+                end if
                 write(DEV_OUT,'(2x,i6,1x,i5,2(1x,es12.3),1x,f12.4,1x,f10.6,1x,es12.3,*(1x,i6))') &
                     m,r,sigma_min,condition,logdet,retention,eta_e,counts
                 write(metrics_unit,'(2x,i6,1x,i5,5(1x,es16.9),*(1x,i6))') &
