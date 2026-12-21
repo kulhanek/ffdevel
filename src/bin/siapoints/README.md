@@ -38,7 +38,7 @@ The initial sections belong to the default `{MAIN}` group. Put them before
 | --- | --- | --- | --- |
 | `[files]` | `points` | `selected` | Directory for individual retained point files |
 | `[files]` | `metrics` | `metrics.dat` | Whitespace-separated numeric table with a `#` header |
-| `[files]` | `uncertainty` | Console only | Optional numeric table of parameter standard deviations at each reported point count |
+| `[files]` | `parameters` | `parameters.dat` | Per-parameter sensitivity diagnostics at each reported point count |
 | `[control]` | `design` | `d-optimal` | `d-optimal` or `e-optimal` |
 | `[control]` | `energymode` | `auto` | `auto`, `absolute`, `relative`, or `centered` |
 | `[control]` | `finalsize` | `-1` | Number of points to keep, including protected points. Any negative value uses the original base count. Zero is invalid. |
@@ -92,65 +92,62 @@ can be reproduced by a linear combination of the other sensitivity vectors.
 | `Angle` | Angle in degrees between the vector and the subspace spanned by the others, `asin(ISF/100)`. It ranges from 0 for exact dependence to 90 for independence. |
 | `ISM` | L2 norm of the component orthogonal to that subspace, `L2Norm*ISF/100`. |
 | `MaxCorr` | Signed uncentered correlation with the other parameter having the largest absolute correlation. |
-| `CorrPar` | Global ID of that parameter. Ties use the first match in column order. |
+| `CorrID` | Global ID of that parameter. |
+| `MaxPCorr` | Signed SVD-based parameter estimate correlation with the largest absolute value among other identifiable parameters. |
+| `PCorrID` | Global ID of the parameter corresponding to `MaxPCorr`. |
 
 VIF, ISF and Angle describe the same redundancy. ISM combines independence
 with overall sensitivity. A dependent vector has infinite VIF and zero ISM.
-For a zero vector, ISF and Angle are undefined (`NA`). Both correlation
-fields show `NA` when no pair of nonzero vectors is available for that row.
+For a zero vector, ISF and Angle are undefined (`NA`). Each correlation pair shows
+`NA` when no valid partner exists. Sensitivity correlations require two nonzero
+vectors. Estimate correlations require two identifiable parameters. Ties use
+the first match in column order.
 
-**Sensitivity correlation** compares sensitivity columns. The SVD rank
+**Pairwise sensitivity correlation (uncentered)** compares sensitivity columns. The SVD rank
 tolerance, numerical rank, identifiable percentage, condition number and
-singular values follow. **Parameter estimate correlation from SVD** shows
+singular values follow. **Parameter estimate correlation (SVD-based)** shows
 correlations between fitted parameter estimates. Both matrices use global
-parameter IDs for columns. Weak and null modes appear last.
+parameter IDs for columns.
 
-The uncertainty table compares the base geometries with **all candidates**
-before selection. It estimates the percentage drop in local parameter standard
-deviation, assuming independent errors and a common noise scale.
+**Weak and Null Directions in Parameter Space (SVD)** lists unit right
+singular vectors in native parameter units, starting with the smallest
+singular value. Mode numbers refer to the original singular value list.
+Null modes have `Sigma` at or below the numerical rank tolerance. Weak modes
+follow with `RelSigma = Sigma/Sigma_max <= 1.0E-03`. If no mode qualifies,
+the table still shows the weakest mode. When all singular values are zero,
+`RelSigma` is undefined and printed as `NA`.
 
-* **Fixed observation** preserves each geometry's weight as new rows are added.
-* **Fixed penalty** normalizes each design by its own total weight, keeping the
-  overall quadratic energy penalty coefficient fixed. A common coefficient
-  cancels in the ratio. Negative values mean uncertainty increases.
-
-For a standard deviation ratio `r = SD(all) / SD(base)` from the unnormalized
-weighted Jacobians, the columns are `100 * (1 - r)` and
-`100 * (1 - r * sqrt(W_all / W_base))`, where W denotes total weight.
-`New` marks a parameter that becomes identifiable and `NA` one that remains
-unidentifiable. If all base weights are zero, the report is unavailable.
 After the last removal, the console repeats the SIA diagnostics for the
-selected points, using their own weights and energy offset. The second
-uncertainty table compares the original base with the final selection.
-If no base point has positive weight, the selected diagnostics still appear
-and both comparisons are omitted. The metrics file is unchanged.
+selected points, using their own weights and energy offset.
 
-## Parameter uncertainty during reduction
+## Parameter sensitivities during reduction
 
-Set `uncertainty uncertainty.dat` in `[files]` to save the console `SD` rows
-as a numeric table. Each row gives the retained point count, then one column
-per independent parameter for each weighting convention. Column suffixes are
-global parameter IDs. Set `batchsize 1` to report every removal.
+The `parameters` file contains one row per reported point count. Column 1
+gives the retained point count. Each parameter contributes four consecutive
+columns, for example `L2Norm[0035]`, `VIF[0035]`, `ISM[0035]` and `ISG[0035]`
+for global parameter ID 35. The three comment lines give captions, column
+numbers and a separator. Set `batchsize 1` to report every removal.
 
-* `obs_ID` is the local standard deviation per unit of independent energy noise
-  with fixed observation weights. Multiply by the assumed energy noise scale
-  for an estimated parameter standard deviation.
-* `pen_ID` is the same value multiplied by the square root of the retained
-  total weight. It measures uncertainty on the scale of a unit normalized
-  quadratic penalty and can increase when points are added.
+Independent sensitivity gain is `ISG(N) = ISM(N) / ISM(base)`. Each design
+uses its own total weight for normalization. A gain of 1 means unchanged
+independent sensitivity. The file reports `NaN` when the original base has
+no positive weight or the parameter has zero base ISM.
 
-Both columns measure uncertainty directly. Smaller values mean tighter
-constraints. `Inf` means the parameter has a component in the numerical null
-space. Even a full-rank design can have large uncertainties when columns are
-nearly dependent. The noise model treats the reference as fixed and does
-not estimate residual noise or account for model error.
+The final console table compares the original base with the selected points
+and reports the base-10 logarithm of ISG. `New` means only the selected set
+has positive ISM, `Lost` means only the base does, and `NA` means both are
+zero. These rows show a dash for the logarithm. The comparison is omitted
+when no base geometry has positive weight.
 
 ## Selection and metrics
 
-Each metrics row ends with the remaining point counts by perturbation order
-(`base`, `single`, `double`, `triple`, `pert_4`, and so on through the highest
-input order). These counts sum to `points`. The `rank` column still reports
-the numerical rank of the sensitivity matrix.
+The console and metrics file report `Points`, `Rank`, `SigmaMin`, `Condition`,
+`LogDet`, `R_E` and `Eta_E`, followed by the remaining counts by perturbation
+order (`Base`, `Single`, `Double`, `Triple`, `Pert4` and so on through the
+highest input order). These counts sum to `Points`. The metrics file adds
+column numbers between the captions and separator. It writes `Points` and
+perturbation counts as six-column integers, `Rank` as a five-column integer,
+and the remaining values in 16-column scientific notation.
 
 The smallest restraint count in the original candidate set defines the base
 order. For example, with four base restraints, a geometry with six restraints
@@ -186,7 +183,7 @@ To protect the weakest identifiable direction, set
 `design e-optimal` in `[control]`. This strategy prefers the highest remaining
 rank, then the largest smallest nonzero singular value, then the largest
 information pseudo-determinant for numerical ties. At full rank this
-maximizes `sigma_min` at each step. After rank loss the reported `sigma_min`
+maximizes `SigmaMin` at each step. After rank loss the reported `SigmaMin`
 is zero, but selection continues on the identifiable subspace.
 
 E-optimal selection solves a rank-one secular equation for each candidate
@@ -201,11 +198,11 @@ number improves. Read the numerical rank alongside these diagnostics.
 
 | Column | Meaning |
 | --- | --- |
-| `condition` | Ratio of largest to smallest singular value. Infinite when rank deficient. |
-| `sigma_min` | Smallest singular value. Its square is the information in the weakest direction (E-optimality). |
-| `logdet` | Natural log of det(JᵀJ), twice the sum of log singular values (D-optimality). |
-| `R_E` | Squared ratio of current to initial `sigma_min`. A value of 0.8 means 80% of the initial weakest-direction information remains. |
-| `eta_E` | Relative E-efficiency per point compared with the original base set. |
+| `Condition` | Ratio of largest to smallest singular value. Infinite when rank deficient. |
+| `SigmaMin` | Smallest singular value. Its square is the information in the weakest direction (E-optimality). |
+| `LogDet` | Natural log of det(JᵀJ), twice the sum of log singular values (D-optimality). |
+| `R_E` | Squared ratio of current to initial `SigmaMin`. A value of 0.8 means 80% of the initial weakest-direction information remains. |
+| `Eta_E` | Relative E-efficiency per point compared with the original base set. |
 
 For a retained set of N points and the original B base points,
 
@@ -221,15 +218,13 @@ Values above one indicate more information per point in the weakest
 direction than the base design provides. A rank-deficient base gives
 `NaN` throughout. With a full-rank base, a rank-deficient subset gives zero.
 
-At numerical rank loss, `sigma_min` and `R_E` fall to zero and `logdet` becomes
+At numerical rank loss, `SigmaMin` and `R_E` fall to zero and `LogDet` becomes
 negative infinity. If the initial matrix is rank deficient, `R_E` is undefined
-(`NaN`) throughout. The supplementary `log_pseudodet` includes only identifiable
-modes. Compare it at equal rank. The `weak` count includes identifiable modes
-with singular value at most 0.001 times `sigma_max`.
+(`NaN`) throughout.
 
 To compare sampling strategies per unit weight across different sample
 sizes, divide singular values by the square root of the retained total
 weight. For full rank, subtract the number of parameters times the natural
-log of that weight from `logdet`. FF penalty reports apply their own
+log of that weight from `LogDet`. FF penalty reports apply their own
 objective normalisation. Statistical uncertainty estimates require the
 unnormalised matrix with observation weights appropriate to the noise model.

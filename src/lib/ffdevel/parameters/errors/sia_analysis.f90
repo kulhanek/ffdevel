@@ -459,12 +459,14 @@ subroutine ffdev_sia_diagnostics(jac,ids,numerical,summary,normalizer,labels)
     logical,intent(in)                      :: numerical
     type(SIA_BLOCK),optional,intent(out)    :: summary
     ! --------------------------------------------
-    integer                                 :: m,n,i,j,info,rank,partner
-    real(DEVDP),allocatable                 :: norms(:),sigma(:),vt(:,:),corr(:,:)
-    real(DEVDP)                             :: tol,vif,rel_tol,denom,fraction,max_corr
+    integer                                 :: m,n,i,j,info,rank
+    real(DEVDP),allocatable                 :: norms(:),sigma(:),vt(:,:),scorr(:,:),pcorr(:,:)
+    real(DEVDP)                             :: tol,vif,rel_tol,denom,fraction
+    character(4)                            :: mode_type
+    character(13)                           :: rel_sigma
     character(16)                           :: vif_value
-    character(6)                            :: isf_value,angle_value,corr_value
-    character(10)                           :: corr_id
+    character(6)                            :: isf_value,angle_value
+    character(16)                           :: sensitivity_pair,estimate_pair
     logical,allocatable                     :: identifiable(:)
     character(len(SIA_HEADER))              :: row(size(ids))
     ! --------------------------------------------------------------------------
@@ -483,8 +485,8 @@ subroutine ffdev_sia_diagnostics(jac,ids,numerical,summary,normalizer,labels)
         end if
     end do
     ! DGESVD overwrites jac before the sensitivity table can be printed.
-    allocate(corr(n,n))
-    call correlations(jac,norms > 0.0d0)
+    allocate(scorr(n,n),pcorr(n,n))
+    call correlations(jac,norms > 0.0d0,scorr)
 
     ! Request all right singular vectors, including the null space when m < n.
     call ffdev_sia_svd(jac,sigma,vt,info)
@@ -520,15 +522,21 @@ subroutine ffdev_sia_diagnostics(jac,ids,numerical,summary,normalizer,labels)
     end do
     ! Covariance is proportional to V diag(1/sigma**2) V^T. A parameter
     ! with a component in the null space has unbounded variance.
+    do j=1,n
+        identifiable(j) = norms(j) > 0.0d0 .and. norm2(vt(rank+1:n,j)) <= rel_tol
+    end do
+    call correlations(jac(:rank,:),identifiable,pcorr)
+
     write(DEV_OUT,'(/,a)') '# Parameter Sensitivity and Identifiability Summary'
     write(DEV_OUT,'(a)') '# L2Norm = sensitivity norm, VIF = uncentered variance inflation factor'
     write(DEV_OUT,'(a)') '# ISF[%] = 100/sqrt(VIF), Angle = asin(ISF/100) in degrees, ISM = L2Norm*ISF/100'
-    write(DEV_OUT,'(a)') '# MaxCorr = strongest signed sensitivity correlation, CorrPar = corresponding global ID'
-    write(DEV_OUT,'(a,2(1x,a16),2(1x,a6),1x,a16,1x,a7,1x,a10)') SIA_HEADER, &
-        'L2Norm','VIF','ISF[%]','Angle','ISM','MaxCorr','CorrPar'
-    write(DEV_OUT,'(a)') SIA_RULE//repeat(' ----------------',2)//' ------ ------ ----------------  ------ ----------'
+    write(DEV_OUT,'(a)') '# MaxCorr = strongest signed sensitivity correlation, CorrID = corresponding global ID'
+    write(DEV_OUT,'(a)') '# MaxPCorr = strongest signed parameter estimate correlation, PCorrID = corresponding global ID'
+    write(DEV_OUT,'(a,2(1x,a16),2(1x,a6),1x,a16,2(1x,a8,1x,a7))') SIA_HEADER, &
+        'L2Norm','VIF','ISF[%]','Angle','ISM','MaxCorr','CorrID','MaxPCorr','PCorrID'
+    write(DEV_OUT,'(a)') SIA_RULE//repeat(' ----------------',2)// &
+        ' ------ ------ ---------------- -------- ------- -------- -------'
     do j=1,n
-        identifiable(j) = norms(j) > 0.0d0 .and. norm2(vt(rank+1:n,j)) <= rel_tol
         fraction = 0.0d0
         if( identifiable(j) ) then
             vif = ((norms(j)/sigma(1))*norm2(jac(:rank,j)))**2
@@ -546,32 +554,16 @@ subroutine ffdev_sia_diagnostics(jac,ids,numerical,summary,normalizer,labels)
             angle_value = isf_value
         end if
 
-        ! Skip undefined correlations and keep the first partner in a tie.
-        partner = 0
-        max_corr = 0.0d0
-        if( norms(j) > 0.0d0 ) then
-            do i=1,n
-                if( i == j .or. norms(i) == 0.0d0 ) cycle
-                if( partner /= 0 .and. abs(corr(i,j)) <= abs(max_corr) ) cycle
-                partner = i
-                max_corr = corr(i,j)
-            end do
-        end if
-        if( partner > 0 ) then
-            write(corr_value,'(f6.3)') max_corr
-            write(corr_id,'(i10)') ids(partner)
-        else
-            write(corr_value,'(a6)') 'NA'
-            write(corr_id,'(a10)') 'NA'
-        end if
-        write(DEV_OUT,'(a,1x,es16.8,3(1x,a),1x,es16.8,2x,a,1x,a)') row(j),norms(j),vif_value, &
-            isf_value,angle_value,norms(j)*fraction,corr_value,corr_id
+        call strongest_pair(scorr(:,j),norms > 0.0d0,j,sensitivity_pair)
+        call strongest_pair(pcorr(:,j),identifiable,j,estimate_pair)
+        write(DEV_OUT,'(a,1x,es16.8,3(1x,a),1x,es16.8,2(1x,a))') row(j),norms(j),vif_value, &
+            isf_value,angle_value,norms(j)*fraction,sensitivity_pair,estimate_pair
     end do
 
-    write(DEV_OUT,'(/,a)') '# Sensitivity correlation (uncentered)'
-    call print_correlations(norms > 0.0d0)
+    write(DEV_OUT,'(/,a)') '# Pairwise sensitivity correlation (uncentered)'
+    call print_correlations(norms > 0.0d0,scorr)
 
-    write(DEV_OUT,'(a,es16.8)') '# SVD rank tolerance = ',tol
+    write(DEV_OUT,'(/,a,es16.8)') '# SVD rank tolerance = ',tol
     write(DEV_OUT,'(a,i0,a,i0)') '# Numerical rank = ',rank,' of ',n
     write(DEV_OUT,'(a,f6.2,a)') '# Identifiable combinations = ',100.0d0*rank/n,'%'
     if( rank < n ) then
@@ -580,25 +572,45 @@ subroutine ffdev_sia_diagnostics(jac,ids,numerical,summary,normalizer,labels)
         write(DEV_OUT,'(a,es16.8)') '# Condition number (2-norm) = ',sigma(1)/sigma(n)
     end if
     write(DEV_OUT,'(a)') '# Mode   Singular value (including implicit zeros)'
+    write(DEV_OUT,'(a)') '# ---- ----------------'
     do i=1,n
         write(DEV_OUT,'(i6,1x,es16.8)') i,sigma(i)
     end do
 
-    call correlations(jac(:rank,:),identifiable)
-    write(DEV_OUT,'(a)') '# Parameter estimate correlation from SVD, global IDs. NA denotes unidentifiable parameters.'
-    call print_correlations(identifiable)
+    write(DEV_OUT,'(/,a)') '# Parameter estimate correlation (SVD-based)'
+    call print_correlations(identifiable,pcorr)
 
-    write(DEV_OUT,'(a)') '# Poorly determined combinations in native units. Right singular vectors in column order.'
-    write(DEV_OUT,'(a11,*(1x,i16))') '# Global ID',ids
-    write(DEV_OUT,'(a,es10.3)') '# Weak if sigma / sigma_max <= ',SIA_WEAK_RATIO
-    do i=1,n
+    write(DEV_OUT,'(/,a)') '# Weak and Null Directions in Parameter Space (SVD)'
+    write(DEV_OUT,'(a)') '#'
+    write(DEV_OUT,'(a)') '# Each row represents a unit vector in parameter space.'
+    write(DEV_OUT,'(a)') '# Parameter changes along this vector have little or no'
+    write(DEV_OUT,'(a)') '# effect on the weighted residuals.'
+    write(DEV_OUT,'(a)') '#'
+    write(DEV_OUT,'(a)') '# Components refer to parameters in their native units.'
+    write(DEV_OUT,'(a,es7.1)') '# Weak: sigma/sigma_max <= ',SIA_WEAK_RATIO
+    write(DEV_OUT,'(a)') '# Null: sigma <= numerical rank tolerance'
+    if( rank == n .and. sigma(n) > SIA_WEAK_RATIO*sigma(1) ) then
+        write(DEV_OUT,'(a)') '# The weakest mode is shown even though it exceeds the weak threshold.'
+    end if
+    write(DEV_OUT,'(a)') '#'
+    write(DEV_OUT,'(a,40x,a)') '#','Global parameter IDs'
+    write(DEV_OUT,'(a,*(1x,i8))') '# Type Mode       Sigma      RelSigma',ids
+    write(DEV_OUT,'(a)') '# ---- ---- ----------- -------------'//repeat(' --------',n)
+
+    ! DGESVD returns descending singular values. Keep the original mode indices.
+    do i=n,1,-1
         if( i > rank ) then
-            write(DEV_OUT,'(a,i6,*(1x,es16.8))') 'Null ',i,vt(i,:)
-        else if( sigma(i) <= SIA_WEAK_RATIO*sigma(1) ) then
-            write(DEV_OUT,'(a,i6,*(1x,es16.8))') 'Weak ',i,vt(i,:)
-        else if( i == n ) then
-            write(DEV_OUT,'(a)') '# None'
+            mode_type = 'Null'
+        else
+            if( i /= n .and. sigma(i) > SIA_WEAK_RATIO*sigma(1) ) exit
+            mode_type = 'Weak'
         end if
+        if( sigma(1) > 0.0d0 ) then
+            write(rel_sigma,'(es13.4)') sigma(i)/sigma(1)
+        else
+            write(rel_sigma,'(a13)') 'NA'
+        end if
+        write(DEV_OUT,'(2x,a4,1x,i4,1x,es11.4,1x,a13,*(1x,f8.4))') mode_type,i,sigma(i),rel_sigma,vt(i,:)
     end do
 
 contains
@@ -607,7 +619,9 @@ contains
     ! subroutine correlations
     ! ==============================================================================
 
-    subroutine correlations(matrix,valid)
+    subroutine correlations(matrix,valid,corr)
+
+        real(DEVDP),intent(out)     :: corr(:,:)
 
         real(DEVDP),intent(in)      :: matrix(:,:)
         logical,intent(in)          :: valid(:)
@@ -629,10 +643,45 @@ contains
     end subroutine correlations
 
     ! ==============================================================================
+    ! subroutine strongest_pair
+    ! ==============================================================================
+
+    subroutine strongest_pair(values,valid,column,pair)
+
+        real(DEVDP),intent(in)      :: values(:)
+        logical,intent(in)          :: valid(:)
+        integer,intent(in)          :: column
+        character(*),intent(out)    :: pair
+        ! --------------------------------------------
+        integer                     :: k,partner
+        ! --------------------------------------------------------------------------
+
+        ! Skip undefined correlations and keep the first partner in a tie.
+        partner = 0
+        if( valid(column) ) then
+            do k=1,n
+                if( k == column .or. .not. valid(k) ) cycle
+                if( partner > 0 ) then
+                    if( abs(values(k)) <= abs(values(partner)) ) cycle
+                end if
+                partner = k
+            end do
+        end if
+        if( partner > 0 ) then
+            write(pair,'(f8.3,1x,i7)') values(partner),ids(partner)
+        else
+            write(pair,'(a8,1x,a7)') 'NA','NA'
+        end if
+
+    end subroutine strongest_pair
+
+    ! ==============================================================================
     ! subroutine print_correlations
     ! ==============================================================================
 
-    subroutine print_correlations(valid)
+    subroutine print_correlations(valid,corr)
+
+        real(DEVDP),intent(in)      :: corr(:,:)
 
         logical,intent(in)          :: valid(:)
         ! --------------------------------------------

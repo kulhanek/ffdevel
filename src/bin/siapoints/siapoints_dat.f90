@@ -24,9 +24,9 @@ implicit none
 
 !=== [files] ====================================================================
 
-character(MAX_PATH) :: PointsDir    = 'selected'
-character(MAX_PATH) :: MetricsName  = 'metrics.dat'
-character(MAX_PATH) :: UncertaintyName = ''
+character(MAX_PATH) :: PointsDir        = 'selected'
+character(MAX_PATH) :: MetricsName      = 'metrics.dat'
+character(MAX_PATH) :: ParametersName   = 'parameters.dat'
 
 !=== [control] =================================================================
 

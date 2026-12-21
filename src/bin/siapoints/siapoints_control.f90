@@ -40,6 +40,7 @@ subroutine ffdev_siapoints_ctrl_files(fin)
     if(.not. prmfile_open_section(fin,'files')) then
         write (DEV_OUT,15) trim(PointsDir)
         write (DEV_OUT,25) trim(MetricsName)
+        write (DEV_OUT,35) trim(ParametersName)
         return
     end if
 
@@ -55,19 +56,24 @@ subroutine ffdev_siapoints_ctrl_files(fin)
         write (DEV_OUT,25) trim(MetricsName)
     end if
 
-    if( prmfile_get_string_by_key(fin,'uncertainty',UncertaintyName) ) then
-        write(DEV_OUT,'(2a)') 'Parameter uncertainty (uncertainty)   = ',trim(UncertaintyName)
-        if( UncertaintyName == MetricsName .or. UncertaintyName == PointsDir ) then
-            call ffdev_utils_exit(DEV_ERR,1,'Specify a separate uncertainty path.')
-        end if
+    if( PointsDir == MetricsName ) call ffdev_utils_exit(DEV_ERR,1,'Specify separate points and metrics paths.')
+
+    if( prmfile_get_string_by_key(fin,'parameters', ParametersName)) then
+        write (DEV_OUT,30) trim(ParametersName)
+    else
+        write (DEV_OUT,35) trim(ParametersName)
     end if
 
-    if( PointsDir == MetricsName ) call ffdev_utils_exit(DEV_ERR,1,'Specify separate points and metrics paths.')
+    if( ParametersName == PointsDir .or. ParametersName == MetricsName ) then
+        call ffdev_utils_exit(DEV_ERR,1,'Specify a separate parameters path from points and metrics paths.')
+    end if
 
 10 format('Selected points directory (points)     = ',a)
 15 format('Selected points directory (points)     = ',a12,'                  (default)')
 20 format('Metrics file (metrics)                 = ',a)
 25 format('Metrics file (metrics)                 = ',a12,'                  (default)')
+30 format('Parameters file (parameters)           = ',a)
+35 format('Parameters file (parameters)           = ',a12,'                  (default)')
 
 end subroutine
 

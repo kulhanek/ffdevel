@@ -42,7 +42,7 @@ program siapoints
     type(SIA_TYPE)                  :: sia
     character(MAX_PATH)             :: control
     integer                         :: i,m,n,metrics_unit,stat,baseline
-    integer                         :: uncertainty_unit
+    integer                         :: parameters_unit
     ! active(:m) maps the current design back to the original point IDs.
     integer,allocatable             :: active(:)
     logical,allocatable             :: fixed(:)
@@ -109,13 +109,13 @@ program siapoints
     open(newunit=metrics_unit,file=MetricsName,status='replace',action='write',iostat=stat)
     if( stat /= 0 ) call fail('Cannot open metrics file '//trim(MetricsName))
 
-    if( len_trim(UncertaintyName) > 0 ) then
-        open(newunit=uncertainty_unit,file=UncertaintyName,status='replace',action='write',iostat=stat)
-        if( stat /= 0 ) call fail('Cannot open uncertainty file '//trim(UncertaintyName))
+    if( len_trim(ParametersName) > 0 ) then
+        open(newunit=parameters_unit,file=ParametersName,status='replace',action='write',iostat=stat)
+        if( stat /= 0 ) call fail('Cannot open parameters file '//trim(ParametersName))
     end if
 
     call reduce(i)
-    if( len_trim(UncertaintyName) > 0 ) close(uncertainty_unit)
+    if( len_trim(ParametersName) > 0 ) close(parameters_unit)
     close(metrics_unit)
     call save_points(i)
     call ffdev_utils_footer('SIA Points')
@@ -187,8 +187,10 @@ subroutine build_rows(s)
 
     if( FinalSize < count(fixed) ) call fail('finalsize is smaller than the protected base point count')
     if( .not. all(ieee_is_finite(sia%jac(:m,:))) ) call fail('Nonfinite energy derivatives')
-    write(DEV_OUT,'(a,i0,a,i0)') '# Parameters = ',n,'  Protected points = ',count(fixed)
-
+    
+    write(DEV_OUT,'(/,a,i0,a,i0)') '# Parameters = ',n,'  Protected points = ',count(fixed)
+    write(DEV_OUT,'(a,i0)') '# Base restraint count = ',baseline
+    
 end subroutine build_rows
 
 ! ==============================================================================
@@ -246,6 +248,7 @@ subroutine report_base(s,full_block,full,base_min,base_weight,sd)
     integer,allocatable             :: ids(:)
     ! --------------------------------------------------------------------------
 
+    base_weight = 0.0d0
     base_min = 0.0d0
     ids = pack(active,sets(s)%geo(:m)%nrst == baseline .and. weights > 0.0d0)
     if( size(ids) == 0 ) then
@@ -272,67 +275,85 @@ subroutine report_base(s,full_block,full,base_min,base_weight,sd)
 end subroutine report_base
 
 ! ==============================================================================
-! subroutine report_gain
+! subroutine report_parameters
 ! ==============================================================================
 
-subroutine report_gain(design,sd,base_weight,current,total)
+subroutine report_parameters(rows,sd,total,base_ism,values)
 
     implicit none
-    character(*),intent(in)     :: design
-    real(DEVDP),intent(in)      :: sd(:),base_weight,current(:),total
+    real(DEVDP),intent(in)              :: rows(:,:),sd(:),total,base_ism(:)
+    real(DEVDP),intent(out)             :: values(4,n)
     ! -------------------------------------------
-    real(DEVDP)                 :: ratio
-    integer                     :: j
+    integer                             :: j
+    real(DEVDP)                         :: length,vif,ism,isg
+    character(4)                        :: id
     ! --------------------------------------------------------------------------
 
-    write(DEV_OUT,'(/,a)') '# Estimated reduction in parameter uncertainty'
-    write(DEV_OUT,'(a)') '# Percentage drop in local standard deviation from the original base to '//design//'.'
-    write(DEV_OUT,'(a)') '# Observation weights stay fixed. For fixed penalty weight each design divides by its total weight.'
-    write(DEV_OUT,'(a)') '# Negative = increased uncertainty. New = newly identifiable. NA = unidentifiable in this design.'
-    write(DEV_OUT,'(a,a25,a21)') SIA_HEADER,'Fixed observation (%)','Fixed penalty (%)'
-    write(DEV_OUT,'(a)') SIA_RULE//' ------------------------ --------------------'
-    do j=1,n
-        if( current(j) < 0.0d0 ) then
-            write(DEV_OUT,'(a,a25,a21)') ffdev_sia_parameter_label(sia%ids(j)),'NA','NA'
-        else if( sd(j) < 0.0d0 ) then
-            write(DEV_OUT,'(a,a25,a21)') ffdev_sia_parameter_label(sia%ids(j)),'New','New'
-        else
-            ratio = current(j)/sd(j)
-            write(DEV_OUT,'(a,es25.8,es21.8)') ffdev_sia_parameter_label(sia%ids(j)), &
-                                                   100*(1-ratio),100*(1-ratio*sqrt(total/base_weight))
-        end if
-    end do
-    write(DEV_OUT,*)
-
-end subroutine report_gain
-
-! ==============================================================================
-! subroutine report_uncertainty
-! ==============================================================================
-
-subroutine report_uncertainty(unit,sd,total)
-
-    implicit none
-    integer,intent(in)      :: unit
-    real(DEVDP),intent(in)  :: sd(:),total
-    ! -------------------------------------------
-    integer                 :: j
-    real(DEVDP)             :: obs(size(sd))
-    character(3)            :: prefix
-    ! --------------------------------------------------------------------------
-
-    prefix = ''
-    if( unit == DEV_OUT ) prefix = 'SD '
-    if( m == size(active) ) then
-        write(unit,'(a)') '# Local parameter SD per unit energy noise (obs) or unit normalized penalty scale (pen).'
-        write(unit,'(a)') '# Columns use global parameter IDs. Inf denotes an unidentifiable parameter.'
-        write(unit,'(a,*(1x,a,i0))') '# '//adjustl(prefix//'points'),('obs_',sia%ids(j),j=1,n),('pen_',sia%ids(j),j=1,n)
+    if( m == size(active) .and. len_trim(ParametersName) > 0 ) then
+        write(parameters_unit,'(a,a15)',advance='no') '#','points'
+        do j=1,n
+            write(id,'(i4.4)') sia%ids(j)
+            write(parameters_unit,'(4(1x,a16))',advance='no') 'L2Norm['//id//']','VIF['//id//']', &
+                                                            'ISM['//id//']','ISG['//id//']'
+        end do
+        write(parameters_unit,'()')
+        write(parameters_unit,'(a,i15,*(1x,i16))') '#',(j,j=1,1+4*n)
+        write(parameters_unit,'(a,*(1x,a))') '# --------------',('----------------',j=1,4*n)
     end if
 
-    obs = merge(sd,ieee_value(0.0d0,ieee_positive_inf),sd >= 0.0d0)
-    write(unit,'(a,i0,*(1x,es19.10e3))') trim(prefix)//' ',m,obs,obs*sqrt(total)
+    do j=1,n
+        ! The unnormalized independent sensitivity is the reciprocal of the SVD standard deviation.
+        length = norm2(rows(:,j))
+        vif = ieee_value(0.0d0,ieee_positive_inf)
+        ism = 0.0d0
+        if( sd(j) > 0.0d0 ) then
+            vif = max(1.0d0,(length*sd(j))**2)
+            ism = length/sqrt(total)/sqrt(vif)
+        end if
+        isg = ieee_value(0.0d0,ieee_quiet_nan)
+        if( base_ism(j) > 0.0d0 ) isg = ism/base_ism(j)
+        values(:,j) = [length/sqrt(total),vif,ism,isg]
+    end do
+    if( len_trim(ParametersName) > 0 ) write(parameters_unit,'(i16,*(1x,es16.8e3))') m,values
 
-end subroutine report_uncertainty
+end subroutine report_parameters
+
+! ==============================================================================
+! subroutine report_comparison
+! ==============================================================================
+
+subroutine report_comparison(base_ism,ism,isg)
+
+    implicit none
+    real(DEVDP),intent(in)      :: base_ism(:),ism(:),isg(:)
+    ! -------------------------------------------
+    integer                     :: j
+    character(12)               :: gain
+    character(7)                :: log_gain
+    ! --------------------------------------------------------------------------
+
+    write(DEV_OUT,'(/,a)') '# Independent Sensitivity Comparison'
+    write(DEV_OUT,'(a)') '# ISG = ISM(New) / ISM(Base)'
+    write(DEV_OUT,'(a)') '# ISG > 1 indicates improvement.'
+    write(DEV_OUT,'(a,3(2x,a12),2x,a7)') SIA_HEADER,'ISM(Base)','ISM(New)','ISG','logISG'
+    write(DEV_OUT,'(a)') SIA_RULE//repeat('  ------------',3)//'  -------'
+    do j=1,n
+        log_gain = '-'
+        if( base_ism(j) > 0.0d0 .and. ism(j) > 0.0d0 ) then
+            write(gain,'(es12.4)') isg(j)
+            write(log_gain,'(f7.2)') log10(isg(j))
+        else if( base_ism(j) > 0.0d0 ) then
+            gain = 'Lost'
+        else if( ism(j) > 0.0d0 ) then
+            gain = 'New'
+        else
+            gain = 'NA'
+        end if
+        write(DEV_OUT,'(a,2(2x,es12.4),2(2x,a))') ffdev_sia_parameter_label(sia%ids(j)), &
+            base_ism(j),ism(j),adjustr(gain),adjustr(log_gain)
+    end do
+
+end subroutine report_comparison
 
 ! ==============================================================================
 ! subroutine reduce
@@ -345,7 +366,7 @@ subroutine reduce(s)
     ! -------------------------------------------
     type(SIA_TYPE)              :: selected
     real(DEVDP),allocatable     :: base_sd(:)
-    real(DEVDP)                 :: base_weight
+    real(DEVDP)                 :: base_weight,base_ism(n),values(4,n)
     integer                     :: order,nbase
     integer,allocatable         :: counts(:)
     character(24),allocatable   :: labels(:)
@@ -354,9 +375,9 @@ subroutine reduce(s)
     integer                     :: goal,r,k,j
     real(DEVDP)                 :: total,condition,base_min,eta_e
     real(DEVDP),allocatable     :: w(:)
-    real(DEVDP)                 :: initial_min,sigma_min,logdet,log_pseudodet,retention
-    character(*),parameter      :: columns = 'points rank weak sigma_max sigma_min condition logdet R_E log_pseudodet eta_E'
-    character(192)              :: row
+    real(DEVDP)                 :: initial_min,sigma_min,logdet,retention
+    character(*),parameter      :: captions = '(a,1x,a5,3(1x,a12),1x,a10,1x,a12,*(1x,a6))'
+    character(*),parameter      :: file_captions = '(a,1x,a5,5(1x,a16),*(1x,a6))'
     ! --------------------------------------------------------------------------
 
     allocate(counts(0:maxval(sets(s)%geo(:m)%nrst)-baseline))
@@ -368,12 +389,12 @@ subroutine reduce(s)
     end do
 
     nbase = counts(0)
-    labels(0) = 'base'
-    if( ubound(labels,1) >= 1 ) labels(1) = 'single'
-    if( ubound(labels,1) >= 2 ) labels(2) = 'double'
-    if( ubound(labels,1) >= 3 ) labels(3) = 'triple'
+    labels(0) = 'Base'
+    if( ubound(labels,1) >= 1 ) labels(1) = 'Single'
+    if( ubound(labels,1) >= 2 ) labels(2) = 'Double'
+    if( ubound(labels,1) >= 3 ) labels(3) = 'Triple'
     do k=4,ubound(labels,1)
-        write(labels(k),'(a,i0)') 'pert_',k
+        write(labels(k),'(a,i0)') 'Pert',k
     end do
 
     goal = m
@@ -384,10 +405,21 @@ subroutine reduce(s)
         call design_spectrum(active(:m),w,block,fit)
         if( m == size(active) ) then
             call report_base(s,block(1),fit,base_min,base_weight,base_sd)
-            if( allocated(base_sd) ) call report_gain('all candidates',base_sd,base_weight,fit%sd,total)
-            write(DEV_OUT,'(a,i0)') '# Base restraint count = ',baseline
-            write(DEV_OUT,'(a,*(1x,a))') '# SIA '//columns,(trim(labels(k)),k=0,ubound(labels,1))
-            write(metrics_unit,'(a,*(1x,a))') '# '//columns,(trim(labels(k)),k=0,ubound(labels,1))
+            base_ism = 0.0d0
+            if( allocated(base_sd) ) then
+                where( base_sd > 0.0d0 ) base_ism = 1.0d0/(base_sd*sqrt(base_weight))
+            end if
+            
+            write(DEV_OUT,'(/,a)') '# Training Set Reduction'
+            write(DEV_OUT,captions) '# Points','Rank','SigmaMin','Condition','LogDet','R_E','Eta_E', &
+                                    (trim(labels(k)),k=0,ubound(labels,1))
+            write(DEV_OUT,captions) '# ------','-----','------------','------------','------------','----------', &
+                                    '------------',('------',k=1,size(counts))
+            write(metrics_unit,file_captions) '# Points','Rank','SigmaMin','Condition','LogDet','R_E','Eta_E', &
+                                              (trim(labels(k)),k=0,ubound(labels,1))
+            write(metrics_unit,'(a,i6,1x,i5,5(1x,i16),*(1x,i6))') '# ',(k,k=1,7+size(counts))
+            write(metrics_unit,file_captions) '# ------','-----',('----------------',k=1,5), &
+                                              ('------',k=1,size(counts))
         end if
         r = fit%rank
 
@@ -396,24 +428,22 @@ subroutine reduce(s)
                 condition = ieee_value(0.0d0,ieee_positive_inf)
                 sigma_min = 0
                 logdet = -condition
-                log_pseudodet = 2*sum(log(d(:r)))
                 if( r == n ) then
                     sigma_min = d(n)
                     condition = d(1)/sigma_min
-                    logdet = log_pseudodet
+                    logdet = 2*sum(log(d(:r)))
                 end if
                 if( m == size(active) ) initial_min = sigma_min
                 retention = ieee_value(0.0d0,ieee_quiet_nan)
                 if( initial_min > 0 ) retention = (sigma_min/initial_min)**2
                 eta_e = ieee_value(0.0d0,ieee_quiet_nan)
                 if( base_min > 0 ) eta_e = (sigma_min/base_min)**2*(real(nbase,DEVDP)/m)
-                write(row,'(3(1x,i0),7(1x,es19.10e3))') m,r,count(d(:r) <= SIA_WEAK_RATIO*d(1)), &
-                                         d(1),sigma_min,condition,logdet,retention,log_pseudodet,eta_e
-                write(DEV_OUT,'(2a,*(1x,i0))') 'SIA',trim(row),counts
-                write(metrics_unit,'(a,*(1x,i0))') trim(row),counts
+                write(DEV_OUT,'(2x,i6,1x,i5,2(1x,es12.3),1x,f12.4,1x,f10.6,1x,es12.3,*(1x,i6))') &
+                    m,r,sigma_min,condition,logdet,retention,eta_e,counts
+                write(metrics_unit,'(2x,i6,1x,i5,5(1x,es16.9),*(1x,i6))') &
+                    m,r,sigma_min,condition,logdet,retention,eta_e,counts
             end associate
-            call report_uncertainty(DEV_OUT,fit%sd,total)
-            if( len_trim(UncertaintyName) > 0 ) call report_uncertainty(uncertainty_unit,fit%sd,total)
+            call report_parameters(block(1)%rows,fit%sd,total,base_ism,values)
             if( m == FinalSize ) exit
             goal = max(FinalSize,m-BatchSize)
         end if
@@ -435,7 +465,8 @@ subroutine reduce(s)
         selected%jac = block(1)%rows(pack([(j,j=1,m)],w > 0.0d0),:)
     end if
     call ffdev_sia_report(selected,'Selected energy ('//trim(EnergyMode)//')',total)
-    if( allocated(base_sd) ) call report_gain('selected points',base_sd,base_weight,fit%sd,total)
+
+    if( allocated(base_sd) ) call report_comparison(base_ism,values(3,:),values(4,:))
 
 end subroutine reduce
 
