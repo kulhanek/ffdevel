@@ -54,23 +54,23 @@ def select(count, batch, protect=True, mode=None, report=None, design=None):
     console = log.splitlines()
     start = console.index("# Training Set Reduction") + 1
     headings = lines[0].split()
-    assert headings[:9] == "# Points Rank SigmaMin Condition LogDet R_E Eta_E Base".split()
+    assert headings[:10] == "# Points Rank SigmaMin Condition LogDet R_E Eta_E Eta_W Base".split()
     assert console[start].split() == headings
     assert lines[1].split() == ["#"] + list(map(str, range(1, len(headings))))
-    assert lines[2] == "# ------ -----" + " ----------------"*5 + " ------"*(len(headings)-8)
-    assert console[start+1] == "# ------ ----- ------------ ------------ ------------ ---------- ------------" + " ------"*(len(headings)-8)
+    assert lines[2] == "# ------ -----" + " ----------------"*6 + " ------"*(len(headings)-9)
+    assert console[start+1] == "# ------ ----- ------------ ------------ ------------ ---------- ------------ ------------" + " ------"*(len(headings)-9)
     rows = []
     for offset, line in enumerate(lines[3:]):
         assert len(line) == len(lines[2])
         shown = console[start+2+offset]
         assert len(shown) == len(console[start+1])
         fields = line.split()
-        assert all(re.fullmatch(r"-?\d\.\d{9}E[+-]\d{2}|-?Infinity|NaN", item) for item in fields[2:7])
-        assert line.endswith("".join(f" {int(value):6d}" for value in fields[7:]))
+        assert all(re.fullmatch(r"-?\d\.\d{9}E[+-]\d{2}|-?Infinity|NaN", item) for item in fields[2:8])
+        assert line.endswith("".join(f" {int(value):6d}" for value in fields[8:]))
         assert line[9:14] == f"{int(fields[1]):5d}"
         view = shown.split()
-        assert fields[:2] == view[:2] and fields[7:] == view[7:]
-        for j in range(2, 7):
+        assert fields[:2] == view[:2] and fields[8:] == view[8:]
+        for j in range(2, 8):
             x, y = float(fields[j]), float(view[j])
             tolerance = {4: 5.1e-5, 5: 5.1e-7}.get(j, 0)
             assert (math.isnan(x) and math.isnan(y)) or math.isclose(x, y, rel_tol=1e-9 if tolerance else 5e-4, abs_tol=tolerance)
@@ -82,10 +82,10 @@ def select(count, batch, protect=True, mode=None, report=None, design=None):
     assert saved[2].split()[1:] == ["-"*14] + ["-"*16]*16
     assert all(len(line) == 16 + 17*16 for line in saved)
     assert [line.split()[0] for line in saved[3:]] == [row[0] for row in rows]
-    assert all(sum(map(int, row[7:])) == int(row[0]) for row in rows)
+    assert all(sum(map(int, row[8:])) == int(row[0]) for row in rows)
     files = sorted(output.glob("*.pts"))
     if count < 0:
-        count = int(rows[0][7])
+        count = int(rows[0][8])
     assert [f.name for f in files] == [f"siapoints-{i:06d}.pts" for i in range(1, count + 1)]
     assert all(len(records(f)) == 1 for f in files)
     return b"".join(f.read_bytes() for f in files), rows
@@ -123,8 +123,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert select(6, 5, mode="auto") == select(6, 5, mode="absolute") == (subset, metrics)
     assert unrelated.read_text() == "keep"
     assert [int(row[0]) for row in metrics] == [21, 16, 11, 6]
-    assert [row[7:] for row in metrics] == [["2", str(n)] for n in (19, 14, 9, 4)]
-    assert all(math.isnan(float(row[6])) for row in metrics)
+    assert [row[8:] for row in metrics] == [["2", str(n)] for n in (19, 14, 9, 4)]
+    assert all(math.isnan(float(row[j])) for row in metrics for j in (6, 7))
     assert float(metrics[0][5]) == 1
     for row in metrics:
         assert math.isclose(float(row[5]), (float(row[2]) / float(metrics[0][2]))**2, rel_tol=3e-9)
@@ -205,8 +205,8 @@ with tempfile.TemporaryDirectory() as tmp:
     stream.write_bytes(b"".join(doubles + points))
     _, rows = select(2, 4)
     assert (work / "curve.dat").read_text().splitlines()[0].split()[-3:] == ["Base", "Single", "Double"]
-    assert rows[0][7:] == ["2", "19", "3"]
-    assert rows[-1][7:] == ["2", "0", "0"]
+    assert rows[0][8:] == ["2", "19", "3"]
+    assert rows[-1][8:] == ["2", "0", "0"]
 
     targets = original.replace("points scan-base.pts\n", "")
     stream.write_bytes(base + b"".join(doubles + points))
@@ -294,8 +294,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert selected.count("# Sensitivity matrix rows = 16, columns = 4") == 1
     assert math.isclose(float(rows[-1][6]), 1)
     for row in rows:
-        expected = (float(row[2]) / float(rows[-1][2]))**2 * 16 / int(row[0])
-        assert math.isclose(float(row[6]), expected, rel_tol=3e-9)
+        ratio = (float(row[2]) / float(rows[-1][2]))**2
+        total_weight = int(row[8]) + 3*int(row[9])
+        assert math.isclose(float(row[6]), ratio*16/int(row[0]), rel_tol=3e-9)
+        assert math.isclose(float(row[7]), ratio*16/total_weight, rel_tol=3e-9)
     targets = original.replace("points scan.pts\n", "")
     report = []
     _, rows = select(1, 5, False, "centered", report)

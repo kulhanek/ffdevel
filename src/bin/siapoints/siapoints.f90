@@ -373,11 +373,11 @@ subroutine reduce(s)
     type(SIA_BLOCK)             :: block(1)
     type(SIA_SPECTRUM)          :: fit
     integer                     :: goal,r,k,j
-    real(DEVDP)                 :: total,condition,base_min,eta_e
+    real(DEVDP)                 :: total,condition,base_min,eta_e,eta_w
     real(DEVDP),allocatable     :: w(:)
     real(DEVDP)                 :: initial_min,sigma_min,logdet,retention
-    character(*),parameter      :: captions = '(a,1x,a5,3(1x,a12),1x,a10,1x,a12,*(1x,a6))'
-    character(*),parameter      :: file_captions = '(a,1x,a5,5(1x,a16),*(1x,a6))'
+    character(*),parameter      :: captions = '(a,1x,a5,3(1x,a12),1x,a10,2(1x,a12),*(1x,a6))'
+    character(*),parameter      :: file_captions = '(a,1x,a5,6(1x,a16),*(1x,a6))'
     ! --------------------------------------------------------------------------
 
     allocate(counts(0:maxval(sets(s)%geo(:m)%nrst)-baseline))
@@ -411,14 +411,14 @@ subroutine reduce(s)
             end if
             
             write(DEV_OUT,'(/,a)') '# Training Set Reduction'
-            write(DEV_OUT,captions) '# Points','Rank','SigmaMin','Condition','LogDet','R_E','Eta_E', &
+            write(DEV_OUT,captions) '# Points','Rank','SigmaMin','Condition','LogDet','R_E','Eta_E','Eta_W', &
                                     (trim(labels(k)),k=0,ubound(labels,1))
             write(DEV_OUT,captions) '# ------','-----','------------','------------','------------','----------', &
-                                    '------------',('------',k=1,size(counts))
-            write(metrics_unit,file_captions) '# Points','Rank','SigmaMin','Condition','LogDet','R_E','Eta_E', &
+                                    '------------','------------',('------',k=1,size(counts))
+            write(metrics_unit,file_captions) '# Points','Rank','SigmaMin','Condition','LogDet','R_E','Eta_E','Eta_W', &
                                               (trim(labels(k)),k=0,ubound(labels,1))
-            write(metrics_unit,'(a,i6,1x,i5,5(1x,i16),*(1x,i6))') '# ',(k,k=1,7+size(counts))
-            write(metrics_unit,file_captions) '# ------','-----',('----------------',k=1,5), &
+            write(metrics_unit,'(a,i6,1x,i5,6(1x,i16),*(1x,i6))') '# ',(k,k=1,8+size(counts))
+            write(metrics_unit,file_captions) '# ------','-----',('----------------',k=1,6), &
                                               ('------',k=1,size(counts))
         end if
         r = fit%rank
@@ -436,14 +436,25 @@ subroutine reduce(s)
                 if( m == size(active) ) initial_min = sigma_min
                 retention = ieee_value(0.0d0,ieee_quiet_nan)
                 if( initial_min > 0 ) retention = (sigma_min/initial_min)**2
+
+                ! Relative E-efficiency per training point
                 eta_e = ieee_value(0.0d0,ieee_quiet_nan)
-                if( base_min > 0.0d0 .and. base_weight > 0.0d0 ) then
-                    eta_e = (sigma_min/base_min)**2 * (base_weight/total)
+                if( base_min > 0.0d0 ) then
+                    eta_e = (sigma_min/base_min)**2 * &
+                            (real(nbase,DEVDP)/m)
                 end if
-                write(DEV_OUT,'(2x,i6,1x,i5,2(1x,es12.3),1x,f12.4,1x,f10.6,1x,es12.3,*(1x,i6))') &
-                    m,r,sigma_min,condition,logdet,retention,eta_e,counts
-                write(metrics_unit,'(2x,i6,1x,i5,5(1x,es16.9),*(1x,i6))') &
-                    m,r,sigma_min,condition,logdet,retention,eta_e,counts
+
+                ! Relative E-efficiency per unit of point weight
+                eta_w = ieee_value(0.0d0,ieee_quiet_nan)
+                if( base_min > 0.0d0 .and. base_weight > 0.0d0 ) then
+                    eta_w = (sigma_min/base_min)**2 * &
+                            (base_weight/total)
+                end if
+
+                write(DEV_OUT,'(2x,i6,1x,i5,2(1x,es12.3),1x,f12.4,1x,f10.6,2(1x,es12.3),*(1x,i6))') &
+                    m,r,sigma_min,condition,logdet,retention,eta_e,eta_w,counts
+                write(metrics_unit,'(2x,i6,1x,i5,6(1x,es16.9),*(1x,i6))') &
+                    m,r,sigma_min,condition,logdet,retention,eta_e,eta_w,counts
             end associate
             call report_parameters(block(1)%rows,fit%sd,total,base_ism,values)
             if( m == FinalSize ) exit

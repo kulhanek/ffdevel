@@ -142,7 +142,7 @@ when no base geometry has positive weight.
 ## Selection and metrics
 
 The console and metrics file report `Points`, `Rank`, `SigmaMin`, `Condition`,
-`LogDet`, `R_E` and `Eta_E`, followed by the remaining counts by perturbation
+`LogDet`, `R_E`, `Eta_E` and `Eta_W`, followed by the remaining counts by perturbation
 order (`Base`, `Single`, `Double`, `Triple`, `Pert4` and so on through the
 highest input order). These counts sum to `Points`. The metrics file adds
 column numbers between the captions and separator. It writes `Points` and
@@ -203,19 +203,21 @@ number improves. Read the numerical rank alongside these diagnostics.
 | `LogDet` | Natural log of det(JᵀJ), twice the sum of log singular values (D-optimality). |
 | `R_E` | Squared ratio of current to initial `SigmaMin`. A value of 0.8 means 80% of the initial weakest-direction information remains. |
 | `Eta_E` | Relative E-efficiency per point compared with the original base set. |
+| `Eta_W` | Relative E-efficiency per unit of point weight compared with the original base set. |
 
-For a retained set of N points and the original B base points,
+For N retained points of total weight W and B original base points of total weight W_base,
 
 ```text
-eta_E = (sigma_min(current)^2 / N) / (sigma_min(base)^2 / B)
+Eta_E = (sigma_min(current)^2 / N) / (sigma_min(base)^2 / B)
+Eta_W = (sigma_min(current)^2 / W) / (sigma_min(base)^2 / W_base)
 ```
 
-Both matrices use the configured observation weights. The divisors count
-points, including zero-weight points. The reference contains all original
+Both matrices use the configured observation weights. `Eta_E` counts zero-weight
+points. They contribute no weight to `Eta_W`. The reference contains all original
 geometries in the minimum-restraint class, even if filtering later removes
 some of them. In centered mode each set uses its own weighted mean.
-Values above one indicate more information per point in the weakest
-direction than the base design provides. A rank-deficient base gives
+Values above one indicate more information in the weakest direction per
+point or per unit of weight than the base design provides. A rank-deficient base gives
 `NaN` throughout. With a full-rank base, a rank-deficient subset gives zero.
 
 At numerical rank loss, `SigmaMin` and `R_E` fall to zero and `LogDet` becomes
