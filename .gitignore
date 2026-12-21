@@ -9,6 +9,6 @@ Makefile
 /include/
 /tests/
 FFDevel.creator.user
-share/ffdevel/tests/02.library
-share/ffdevel/tests/03.references
-share/ffdevel/tests/04.ffdevel
+share/ffdevel/tests/01.force-fields/02.library
+share/ffdevel/tests/01.force-fields/03.references
+share/ffdevel/tests/01.force-fields/04.ffdevel

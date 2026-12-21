@@ -64,3 +64,12 @@ Follow `src/lib/ffdevel/optimizers/shark-ml1.cpp`. Use four-space indentation,
 put function opening braces on their own lines, and keep control block opening
 braces on the control statement line. Separate functions with the existing
 dashed `//` comment lines.
+
+## Regression tests
+
+Keep regression tests under `share/ffdevel/tests/02.regressions/`, grouped
+by program. The `siapoints` regression tests are in
+`share/ffdevel/tests/02.regressions/siapoints/`.
+
+- `siapoints.py` tests point selection and output formats.
+- `sia_geometry.f90` tests the geometry calculations used in SIA.

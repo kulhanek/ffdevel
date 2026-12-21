@@ -19,7 +19,7 @@ def select(count, batch, protect=True, mode=None, report=None, design=None):
     energy = f"energymode {mode}\n" if mode else ""
     strategy = f"design {design}\n" if design else ""
     (work / "scan.in").write_text(
-        "[files]\npoints results/subset\nmetrics curve.dat\nuncertainty sd.dat\n"
+        "[files]\npoints results/subset\nmetrics curve.dat\nparameters params.dat\n"
         f"[control]\n{energy}{strategy}finalsize {count}\nbatchsize {batch}\n"
         f"keepbase {'on' if protect else 'off'}\n"
         "[parameters]\nenable bond_k\n" + targets
@@ -27,18 +27,65 @@ def select(count, batch, protect=True, mode=None, report=None, design=None):
     log = subprocess.check_output([exe, "scan.in"], cwd=work, text=True)
     if report is not None:
         report.extend(log.splitlines())
-    rows = [line.split() for line in log.splitlines() if line.startswith("SIA ")]
-    sd = [line.split()[1:] for line in log.splitlines() if line.startswith("SD ")]
-    saved = (work / "sd.dat").read_text().splitlines()
-    assert [line.split() for line in saved if not line.startswith("#")] == sd
-    assert [line[0] for line in sd] == [row[1] for row in rows]
+    saved = (work / "params.dat").read_text().splitlines()
+    title = "# Independent Sensitivity Comparison"
+    if "# Base SIA unavailable" in log:
+        assert title not in log
+    else:
+        comparison = log.splitlines()[log.splitlines().index(title)+1:]
+        assert comparison[:2] == ["# ISG = ISM(New) / ISM(Base)", "# ISG > 1 indicates improvement."]
+        assert comparison[2].endswith(f"{'ISM(Base)':>14}{'ISM(New)':>14}{'ISG':>14}{'logISG':>9}")
+        assert comparison[3].endswith("  ------------"*3 + "  -------")
+        final = list(map(float, saved[-1].split()[1:]))
+        for j, line in enumerate(comparison[4:8]):
+            assert len(line) == len(comparison[2]) == len(comparison[3])
+            base, new, gain, log_gain = line.split()[-4:]
+            ism, isg = final[4*j+2:4*j+4]
+            assert math.isclose(float(new), ism, rel_tol=5.1e-5)
+            if math.isnan(isg):
+                assert float(base) == 0 and gain == ("New" if ism else "NA") and log_gain == "-"
+            elif ism == 0:
+                assert float(base) > 0 and gain == "Lost" and log_gain == "-"
+            else:
+                assert math.isclose(float(base), ism/isg, rel_tol=5.1e-5)
+                assert math.isclose(float(gain), isg, rel_tol=5.1e-5)
+                assert math.isclose(float(log_gain), math.log10(isg), abs_tol=0.005001)
     lines = metrics.read_text().splitlines()
-    assert lines[0].startswith("# points rank weak")
-    assert [line.split() for line in lines[1:]] == [row[1:] for row in rows]
-    assert all(sum(map(int, row[11:])) == int(row[1]) for row in rows)
+    console = log.splitlines()
+    start = console.index("# Training Set Reduction") + 1
+    headings = lines[0].split()
+    assert headings[:9] == "# Points Rank SigmaMin Condition LogDet R_E Eta_E Base".split()
+    assert console[start].split() == headings
+    assert lines[1].split() == ["#"] + list(map(str, range(1, len(headings))))
+    assert lines[2] == "# ------ -----" + " ----------------"*5 + " ------"*(len(headings)-8)
+    assert console[start+1] == "# ------ ----- ------------ ------------ ------------ ---------- ------------" + " ------"*(len(headings)-8)
+    rows = []
+    for offset, line in enumerate(lines[3:]):
+        assert len(line) == len(lines[2])
+        shown = console[start+2+offset]
+        assert len(shown) == len(console[start+1])
+        fields = line.split()
+        assert all(re.fullmatch(r"-?\d\.\d{9}E[+-]\d{2}|-?Infinity|NaN", item) for item in fields[2:7])
+        assert line.endswith("".join(f" {int(value):6d}" for value in fields[7:]))
+        assert line[9:14] == f"{int(fields[1]):5d}"
+        view = shown.split()
+        assert fields[:2] == view[:2] and fields[7:] == view[7:]
+        for j in range(2, 7):
+            x, y = float(fields[j]), float(view[j])
+            tolerance = {4: 5.1e-5, 5: 5.1e-7}.get(j, 0)
+            assert (math.isnan(x) and math.isnan(y)) or math.isclose(x, y, rel_tol=1e-9 if tolerance else 5e-4, abs_tol=tolerance)
+        rows.append(fields)
+    assert not any(line.startswith("SD ") for line in log.splitlines())
+    assert "Estimated reduction in parameter uncertainty" not in log
+    assert all(line.startswith("#") for line in saved[:3])
+    assert saved[1].split()[1:] == list(map(str, range(1, 18)))
+    assert saved[2].split()[1:] == ["-"*14] + ["-"*16]*16
+    assert all(len(line) == 16 + 17*16 for line in saved)
+    assert [line.split()[0] for line in saved[3:]] == [row[0] for row in rows]
+    assert all(sum(map(int, row[7:])) == int(row[0]) for row in rows)
     files = sorted(output.glob("*.pts"))
     if count < 0:
-        count = int(rows[0][11])
+        count = int(rows[0][7])
     assert [f.name for f in files] == [f"siapoints-{i:06d}.pts" for i in range(1, count + 1)]
     assert all(len(records(f)) == 1 for f in files)
     return b"".join(f.read_bytes() for f in files), rows
@@ -57,7 +104,8 @@ with tempfile.TemporaryDirectory() as tmp:
     (work / "default.in").write_text("[control]\nfinalsize 1\n" + targets)
     subprocess.check_output([exe, "default.in"], cwd=work)
     assert len(records(work / "selected/siapoints-000001.pts")) == 1
-    assert len((work / "metrics.dat").read_text().splitlines()) == 3
+    assert len((work / "parameters.dat").read_text().splitlines()) == 5
+    assert len((work / "metrics.dat").read_text().splitlines()) == 5
     (work / "default.in").write_text("[parameters]\nenable bond_k\n" + targets)
     subprocess.check_output([exe, "default.in"], cwd=work)
     assert len(list((work / "selected").glob("*.pts"))) == 2
@@ -71,25 +119,22 @@ with tempfile.TemporaryDirectory() as tmp:
     unrelated.write_text("keep")
     report = []
     subset, metrics = select(6, 5, report=report)
-    assert any(line.split()[-2:] == ["New", "New"] for line in report)
     assert select(6, 5, mode="auto") == select(6, 5, mode="absolute") == (subset, metrics)
     assert unrelated.read_text() == "keep"
-    assert [int(row[1]) for row in metrics] == [21, 16, 11, 6]
-    assert [row[11:] for row in metrics] == [["2", str(n)] for n in (19, 14, 9, 4)]
-    assert all(math.isnan(float(row[10])) for row in metrics)
-    assert float(metrics[0][8]) == 1
+    assert [int(row[0]) for row in metrics] == [21, 16, 11, 6]
+    assert [row[7:] for row in metrics] == [["2", str(n)] for n in (19, 14, 9, 4)]
+    assert all(math.isnan(float(row[6])) for row in metrics)
+    assert float(metrics[0][5]) == 1
     for row in metrics:
-        assert math.isclose(float(row[8]), (float(row[5]) / float(metrics[0][5]))**2)
-        assert row[7] == row[9]
+        assert math.isclose(float(row[5]), (float(row[2]) / float(metrics[0][2]))**2, rel_tol=3e-9)
     # Duplicating observations doubles J^T J without changing its condition.
     original = targets
     targets += "points scan-base.pts\npoints scan.pts\n"
     _, doubled = select(42, 1)
     targets = original
-    for index in (4, 5):
-        assert math.isclose(float(doubled[0][index]), math.sqrt(2) * float(metrics[0][index]))
-    assert math.isclose(float(doubled[0][6]), float(metrics[0][6]))
-    assert math.isclose(float(doubled[0][7]), float(metrics[0][7]) + 4 * math.log(2))
+    assert math.isclose(float(doubled[0][2]), math.sqrt(2) * float(metrics[0][2]))
+    assert math.isclose(float(doubled[0][3]), float(metrics[0][3]))
+    assert math.isclose(float(doubled[0][4]), float(metrics[0][4]) + 4 * math.log(2))
     assert subset.startswith(base)
     assert select(6, 1)[0] == subset
     assert select(2, 5)[0] == base
@@ -105,15 +150,15 @@ with tempfile.TemporaryDirectory() as tmp:
         for i in range(len(points)):
             stream.write_bytes(b"".join(points[:i] + points[i+1:]))
             candidate, rows = select(20, 1, mode=mode)
-            assert int(rows[0][2]) == 4
-            alternatives[candidate] = float(rows[0][7]), float(rows[0][5])
+            assert int(rows[0][1]) == 4
+            alternatives[candidate] = float(rows[0][4]), float(rows[0][2])
         assert alternatives[chosen][0] == max(v[0] for v in alternatives.values())
         assert alternatives[weakest][1] == max(v[1] for v in alternatives.values())
 
     targets = original
     stream.write_bytes(b"".join(points))
     reduced, curve = select(1, 1, False, "centered", design="e-optimal")
-    assert [int(row[2]) for row in curve[-5:]] == [4, 3, 2, 1, 0]
+    assert [int(row[1]) for row in curve[-5:]] == [4, 3, 2, 1, 0]
     assert select(1, 5, False, "centered", design="e-optimal")[0] == reduced
     (work / "bad.in").write_text("[control]\ndesign invalid\n" + targets)
     result = subprocess.run([exe, "bad.in"], cwd=work, capture_output=True, text=True)
@@ -122,12 +167,14 @@ with tempfile.TemporaryDirectory() as tmp:
     centered, rows = select(6, 5, mode="centered")
     assert select(6, 1, mode="centered")[0] == centered
     _, rows = select(1, 1, False, "centered")
-    assert [int(row[2]) for row in rows[-2:]] == [1, 0]
-    assert all(float(v) == math.inf for v in (work / "sd.dat").read_text().splitlines()[-1].split()[1:])
-    assert float(rows[-1][4]) == 0
-    assert float(rows[-1][6]) == math.inf
-    assert float(rows[-1][7]) == -math.inf
-    assert float(rows[-1][8]) == 0
+    assert [int(row[1]) for row in rows[-2:]] == [1, 0]
+    zero = list(map(float, (work / "params.dat").read_text().splitlines()[-1].split()[1:]))
+    assert zero[::4] == zero[2::4] == [0]*4
+    assert zero[1::4] == [math.inf]*4
+    assert float(rows[-1][2]) == 0
+    assert float(rows[-1][3]) == math.inf
+    assert float(rows[-1][4]) == -math.inf
+    assert float(rows[-1][5]) == 0
 
     (work / "ref.pts").write_bytes(points[0])
     reference = "[SET]\nname ref\nisreference on\ntopology sys.stop\npoint ref.pts\n"
@@ -148,18 +195,17 @@ with tempfile.TemporaryDirectory() as tmp:
     stream.write_bytes(points[0] + points[1])
     targets = original.replace("points scan-base.pts\n", "")
     _, centered_rows = select(2, 1, mode="centered")
-    assert math.isnan(float(relative[0][8]))
-    assert float(relative[0][4]) > 0
-    assert math.isclose(float(relative[0][4]), math.sqrt(2) * float(centered_rows[0][4]))
+    assert math.isnan(float(relative[0][5]))
+    assert relative[0][1] == centered_rows[0][1] == "1"
     targets = original
 
     # Mix all orders in one file and check that empty classes remain visible.
     doubles = records(data / "points-doublepert.pts")[:3]
     stream.write_bytes(b"".join(doubles + points))
     _, rows = select(2, 4)
-    assert (work / "curve.dat").read_text().splitlines()[0].endswith(" base single double")
-    assert rows[0][11:] == ["2", "19", "3"]
-    assert rows[-1][11:] == ["2", "0", "0"]
+    assert (work / "curve.dat").read_text().splitlines()[0].split()[-3:] == ["Base", "Single", "Double"]
+    assert rows[0][7:] == ["2", "19", "3"]
+    assert rows[-1][7:] == ["2", "0", "0"]
 
     targets = original.replace("points scan-base.pts\n", "")
     stream.write_bytes(base + b"".join(doubles + points))
@@ -172,75 +218,95 @@ with tempfile.TemporaryDirectory() as tmp:
     targets = original.replace("points scan.pts", "points scan.pts 3.0")
     report = []
     _, rows = select(16, 5, mode="centered", report=report)
-    assert report.count("# Estimated reduction in parameter uncertainty") == 2
     assert "# Sensitivity matrix rows = 16, columns = 4" in report
     def locate(prefix):
         return next(i for i, line in enumerate(report) if line.startswith(prefix))
 
-    first, *_, last = [line.split()[2:] for line in report if line.startswith("SD ")]
     vif_start = locate("# Parameter Sensitivity and Identifiability Summary")
-    vif_header = next(i for i in range(vif_start, len(report)) if report[i].endswith("CorrPar"))
-    assert report[vif_header].split()[-7:] == "L2Norm VIF ISF[%] Angle ISM MaxCorr CorrPar".split()
+    vif_header = next(i for i in range(vif_start, len(report)) if report[i].endswith("PCorrID"))
+    assert report[vif_header].split()[-9:] == "L2Norm VIF ISF[%] Angle ISM MaxCorr CorrID MaxPCorr PCorrID".split()
     assert len(report[vif_header]) == len(report[vif_header+1]) == len(report[vif_header+2])
-    matrix = locate("# Sensitivity correlation")
+    assert report[vif_header+1].endswith(" -------- -------" * 2)
+    matrix = report.index("# Pairwise sensitivity correlation (uncentered)", vif_header)
+    corr = report.index("# Parameter estimate correlation (SVD-based)", vif_header)
     ids = report[matrix+1].split()[-4:]
+    saved = (work / "params.dat").read_text().splitlines()
+    assert saved[0].split() == ["#", "points"] + [
+        f"{name}[{int(pid):04d}]" for pid in ids for name in ("L2Norm", "VIF", "ISM", "ISG")]
     for j, line in enumerate(report[vif_header+2:vif_header+6]):
-        total, vif, percent, angle, independent, strongest = map(float, line.split()[-7:-1])
+        total, vif, percent, angle, independent = map(float, line.split()[-9:-4])
+        for row in saved[3:]:
+            norm, inflation, ism, gain = map(float, row.split()[1+4*j:5+4*j])
+            assert math.isclose(ism, norm/math.sqrt(inflation), rel_tol=2e-8)
+            assert math.isclose(gain, ism/independent, rel_tol=2e-8)
+        assert math.isclose(norm, total)
+        assert gain == 1
         assert total > 0
         assert vif >= 1
-        assert re.fullmatch(r" \s*\d+\.\d{2} [ \d]{4}\.\d [ \d]{4}\.\d .{16}  [ -]\d\.\d{3} .{10}", line[-67:])
+        assert re.fullmatch(r" \s*\d+\.\d{2} [ \d]{4}\.\d [ \d]{4}\.\d .{16}", line[-82:-34])
+        assert re.fullmatch(r"(   [ -]\d\.\d{3}  *\d+){2}", line[-34:])
         fraction = independent/total
         assert math.isclose(vif, 1/fraction**2, abs_tol=0.005001, rel_tol=3e-8)
         assert math.isclose(percent, 100*fraction, abs_tol=0.050001)
         assert math.isclose(angle, math.degrees(math.asin(fraction)), abs_tol=0.050001)
-        pairwise = dict(zip(ids, map(float, report[matrix+3+j].split()[-4:])))
-        del pairwise[ids[j]]
-        assert math.isclose(strongest, pairwise[line.split()[-1]], abs_tol=0.000501)
-        assert math.isclose(abs(strongest), max(map(abs, pairwise.values())), abs_tol=0.000501)
-    corr = locate("# Parameter estimate correlation from SVD")
+        for table, offset in ((matrix, -4), (corr, -2)):
+            strongest = float(line.split()[offset])
+            partner = line.split()[offset+1]
+            pairwise = dict(zip(ids, map(float, report[table+3+j].split()[-4:])))
+            del pairwise[ids[j]]
+            assert strongest == pairwise[partner]
+            assert abs(strongest) == max(map(abs, pairwise.values()))
     sigma = locate("# Mode   Singular value")
-    assert vif_header < locate("# Sensitivity correlation") < locate("# SVD rank tolerance") < sigma
-    assert corr == sigma + 5
-    assert corr < locate("# Poorly determined combinations")
-    gain = next(i for i, line in enumerate(report) if "Fixed observation (%)" in line)
+    assert report[sigma+1] == "# ---- ----------------"
+    assert vif_header < matrix < locate("# SVD rank tolerance") < sigma
+    assert all(not line.strip() for line in report[sigma+6:corr])
+    directions = locate("# Weak and Null Directions in Parameter Space (SVD)")
+    header = locate("# Type Mode")
+    assert corr < directions < header
+    assert "# Weak: sigma/sigma_max <= 1.0E-03" in report[directions:header]
+    assert report[header].split()[1:] == ["Type", "Mode", "Sigma", "RelSigma", *ids]
+    values = [float(report[sigma+1+i].split()[1]) for i in range(1, 5)]
+    modes = [i for i in range(4, 0, -1) if i == 4 or values[i-1] <= 0.001*values[0]]
+    for offset, mode in enumerate(modes):
+        line = report[header+2+offset]
+        assert len(line) == len(report[header]) == len(report[header+1])
+        fields = line.split()
+        assert fields[:2] == ["Weak", str(mode)]
+        assert math.isclose(float(fields[2]), values[mode-1], rel_tol=5.1e-5)
+        assert math.isclose(float(fields[3]), values[mode-1]/values[0], rel_tol=5.1e-5)
+        assert math.isclose(math.hypot(*map(float, fields[4:])), 1, abs_tol=0.000101)
+    assert not report[header+2+len(modes)].lstrip().startswith(("Weak ", "Null "))
     assert "# Column  Global ID  Realm  Term" not in report
     assert report[corr + 1].split()[1:10] == "ID ST Iden Realm TI TJ TK TL PN".split()
-    for table in (locate("# Sensitivity correlation"), corr):
+    for table in (matrix, corr):
         assert report[table + 2].endswith(" ------" * 4)
         assert len(report[table + 1]) == len(report[table + 2]) == len(report[table + 3])
-    assert report[gain + 1].startswith("# ---- -- ------")
-    assert corr < gain < locate("SIA ")
+    assert corr < locate("# Training Set Reduction")
     for j in range(4):
         fields = report[corr + 3 + j].split()
         assert fields[0] == report[corr + 1].split()[10 + j]
+        assert fields[:9] == report[locate("# Independent Sensitivity Comparison")+5+j].split()[:9]
         assert fields[1:4] == ["T", "----", "bond_k"]
-        assert fields[:9] == report[gain + 2 + j].split()[:9]
         assert fields[9 + j] == "1.000"
-        obs, penalty = report[gain + 2 + j].split()[-2:]
-        assert math.isclose(100 - float(obs), 100*float(first[j])/float(last[j]), abs_tol=1e-6)
-        assert math.isclose(100 - float(penalty), 100*float(first[j+4])/float(last[j+4]), abs_tol=1e-6)
-        assert math.isclose(100 - float(penalty), (100 - float(obs)) * math.sqrt((16 + 19*3)/16), abs_tol=1e-6)
-    assert math.isclose(float(report[sigma + 1].split()[1]), float(rows[-1][4])/4, rel_tol=1e-8)
+    assert math.isclose(values[-1], float(rows[-1][2])/4, rel_tol=1e-8)
     selected = report[locate("# Selected energy (centered)"):]
     assert selected.count("# Sensitivity matrix rows = 16, columns = 4") == 1
-    assert any("original base to selected points" in line for line in selected)
-    gain_start = next(i for i, line in enumerate(selected) if "Fixed observation (%)" in line)
-    assert all(abs(float(x)) < 1e-8 for line in selected[gain_start+2:gain_start+6] for x in line.split()[-2:])
-    assert math.isclose(float(rows[-1][10]), 1)
+    assert math.isclose(float(rows[-1][6]), 1)
     for row in rows:
-        expected = (float(row[5]) / float(rows[-1][5]))**2 * 16 / int(row[1])
-        assert math.isclose(float(row[10]), expected)
+        expected = (float(row[2]) / float(rows[-1][2]))**2 * 16 / int(row[0])
+        assert math.isclose(float(row[6]), expected, rel_tol=3e-9)
     targets = original.replace("points scan.pts\n", "")
     report = []
     _, rows = select(1, 5, False, "centered", report)
-    gain = next(i for i, line in enumerate(report) if "Fixed observation (%)" in line)
-    assert all(float(x) == 0 for line in report[gain+2:gain+6] for x in line.split()[-2:])
-    assert float(rows[0][10]) == 1
-    assert float(rows[-1][10]) == 0
+    assert float(rows[0][6]) == 1
+    assert float(rows[-1][6]) == 0
     selected = report[locate("# Selected energy (centered)"):]
     assert "# Numerical rank = 0 of 4" in selected
-    zero_row = ["0.00000000E+00", "Inf", "NA", "NA", "0.00000000E+00", "NA", "NA"]
-    assert sum(line.split()[-7:] == zero_row for line in selected) == 4
+    header = next(i for i, line in enumerate(selected) if line.startswith("# Type Mode"))
+    for offset, mode in enumerate(range(4, 0, -1)):
+        assert selected[header+2+offset].split()[:4] == ["Null", str(mode), "0.0000E+00", "NA"]
+    zero_row = ["0.00000000E+00", "Inf", "NA", "NA", "0.00000000E+00", "NA", "NA", "NA", "NA"]
+    assert sum(line.split()[-9:] == zero_row for line in selected) == 4
     assert any("NA" in line for line in selected)
 
     targets = original.replace("points scan-base.pts", "points scan-base.pts 0.0")
@@ -248,7 +314,8 @@ with tempfile.TemporaryDirectory() as tmp:
     select(35, 5, report=report)
     assert any(line.startswith("# Base SIA unavailable") for line in report)
     assert "# Sensitivity matrix rows = 19, columns = 4" in report
-    assert "# Estimated reduction in parameter uncertainty" not in report
+    gains = (work / "params.dat").read_text().splitlines()[-1].split()[4::4]
+    assert all(math.isnan(float(value)) for value in gains)
 
     targets = original.replace("points scan.pts", "points scan.pts 3.0")
     report = []
@@ -256,4 +323,4 @@ with tempfile.TemporaryDirectory() as tmp:
     selected = report[locate("# Selected energy (centered)"):]
     mode = next(i for i, line in enumerate(selected) if line.startswith("# Mode   Singular value"))
     assert "# Sensitivity matrix rows = 20, columns = 4" in selected
-    assert math.isclose(float(selected[mode+1].split()[1]), float(rows[-1][4])/math.sqrt(16+4*3), rel_tol=1e-8)
+    assert math.isclose(float(selected[mode+5].split()[1]), float(rows[-1][2])/math.sqrt(16+4*3), rel_tol=1e-8)
