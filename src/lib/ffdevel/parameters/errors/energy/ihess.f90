@@ -188,19 +188,20 @@ subroutine ffdev_err_ihess_error(err_item)
 
             do s=1,nsets
                 do j=1,sets(s)%ngeos
-                    if( .not. sets(s)%geo(j)%trg_ihess_loaded ) cycle
-                    do i=1,sets(s)%top%nangles
-                        if( err_item%OnlyFFOpt ) then
-                            if( .not. sets(s)%top%angle_types(sets(s)%top%angles(i)%at)%ffoptactive ) cycle
-                        end if
-                        k1 = sets(s)%geo(j)%trg_ihess_angles(i)
-                        k2 = sets(s)%geo(j)%ihess_angles(i)
+                    associate(g => sets(s)%geo(j))
+                        if( .not. g%trg_ihess_loaded ) cycle
+                        do i=1,sets(s)%top%nangles
+                            if( err_item%OnlyFFOpt ) then
+                                if( .not. sets(s)%top%angle_types(sets(s)%top%angles(i)%at)%ffoptactive ) cycle
+                            end if
+                            k1 = g%trg_ihess_angles(i)
+                            k2 = g%ihess_angles(i)
 
-                        diff = k2 - k1
-                        ihess_ase = ihess_ase + diff**2
-                        nihess_a = nihess_a + 1
-
-                    end do
+                            diff = k2 - k1
+                            ihess_ase = ihess_ase + g%weight * diff**2
+                            nihess_a = nihess_a + 1
+                        end do
+                    end associate
                 end do
             end do
 
