@@ -292,8 +292,7 @@ subroutine ffdev_energy_dihedrals(top,geo,pgrd)
     integer         :: idx
     ! --------------------------------------------
     integer         ::  i,j,k,l,ic,ip,pn
-    real(DEVDP)     ::  scp,phi,arg,basis
-    real(DEVDP)     ::  bjinv, bkinv, bj2inv, bk2inv
+    real(DEVDP)     ::  phi,arg,basis
     real(DEVDP)     ::  rji(3),rjk(3),rkl(3),rnj(3),rnk(3)
     ! -----------------------------------------------------------------------------
 
@@ -316,27 +315,8 @@ subroutine ffdev_energy_dihedrals(top,geo,pgrd)
         rnk(2) = -rjk(3)*rkl(1) + rjk(1)*rkl(3)
         rnk(3) = -rjk(1)*rkl(2) + rjk(2)*rkl(1)
 
-        bj2inv = 1.0d0/(rnj(1)**2 + rnj(2)**2 + rnj(3)**2 )
-        bk2inv = 1.0d0/(rnk(1)**2 + rnk(2)**2 + rnk(3)**2 )
-        bjinv = sqrt(bj2inv)
-        bkinv = sqrt(bk2inv)
-
-        ! calculate scp and phi
-        scp = (rnj(1)*rnk(1)+rnj(2)*rnk(2)+rnj(3)*rnk(3))*(bjinv*bkinv)
-        if ( scp .gt.  1.0 ) then
-                scp =  1.0
-                phi = acos (1.0) ! const
-        else if ( scp .lt. -1.0 ) then
-                scp = -1.0
-                phi = acos (-1.0) ! const
-        else
-            phi = acos ( scp )
-        end if
-        if(rjk(1)*(rnj(2)*rnk(3)-rnj(3)*rnk(2)) &
-           +rjk(2)*(rnj(3)*rnk(1)-rnj(1)*rnk(3)) &
-           +rjk(3)*(rnj(1)*rnk(2)-rnj(2)*rnk(1)) .lt. 0) then
-                    phi = -phi
-        end if
+        ! Signed torsion near planar geometries. Here rjk points from j to k.
+        phi = atan2(-dot_product(rnj,rkl)*norm2(rjk),dot_product(rnj,rnk))
 
         ! regularize
         phi = modulo(phi+DEV_PI,2.0d0*DEV_PI)-DEV_PI
@@ -394,8 +374,7 @@ subroutine ffdev_energy_impropers(top,geo,pgrd)
     integer         :: idx
     ! --------------------------------------------
     integer         ::  i,j,k,l,ic,ip
-    real(DEVDP)     ::  scp,phi,arg
-    real(DEVDP)     ::  bjinv, bkinv, bj2inv, bk2inv
+    real(DEVDP)     ::  phi,arg
     real(DEVDP)     ::  rji(3),rjk(3),rkl(3),rnj(3),rnk(3)
     ! -----------------------------------------------------------------------------
 
@@ -419,24 +398,8 @@ subroutine ffdev_energy_impropers(top,geo,pgrd)
         rnk(2) = -rjk(3)*rkl(1) + rjk(1)*rkl(3)
         rnk(3) = -rjk(1)*rkl(2) + rjk(2)*rkl(1)
 
-        bj2inv  = 1.0d0/( rnj(1)**2 + rnj(2)**2 + rnj(3)**2)
-        bk2inv  = 1.0d0/( rnk(1)**2 + rnk(2)**2 + rnk(3)**2)
-        bjinv = sqrt(bj2inv)
-        bkinv = sqrt(bk2inv)
-
-        scp = (rnj(1)*rnk(1)+rnj(2)*rnk(2)+rnj(3)*rnk(3))*(bjinv*bkinv)
-        if ( scp .gt.  1.0d0 ) then
-            scp =  1.0d0
-        else if ( scp .lt. -1.0d0 ) then
-            scp = -1.0d0
-        end if
-        phi = acos ( scp )
-        if(rjk(1)*(rnj(2)*rnk(3)-rnj(3)*rnk(2)) &
-            +rjk(2)*(rnj(3)*rnk(1)-rnj(1)*rnk(3)) &
-            +rjk(3)*(rnj(1)*rnk(2)-rnj(2)*rnk(1)) &
-            .lt. 0) then
-                  phi = -phi
-        end if
+        ! Signed torsion near planar geometries. Here rjk points from j to k.
+        phi = atan2(-dot_product(rnj,rkl)*norm2(rjk),dot_product(rnj,rnk))
 
         arg = 2*phi - top%improper_types(ic)%g
         geo%impropr_ene = geo%impropr_ene + top%improper_types(ic)%v * (1.0d0 + cos(arg))

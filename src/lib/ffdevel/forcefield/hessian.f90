@@ -810,7 +810,7 @@ subroutine ffdev_hessian_dihedrals(top,geo)
     ! --------------------------------------------
     integer         ::  i,j,k,l,ic,ip,pn
     real(DEVDP)     ::  f(3),g(3),h(3),a(3),b(3)
-    real(DEVDP)     ::  fg,hg,a2,b2,gv,scp,phi,f1,f2,arg,sarg,carg
+    real(DEVDP)     ::  fg,hg,a2,b2,gv,phi,f1,f2,arg,sarg,carg
     real(DEVDP)     ::  di(3),dj(3),dk(3),dl(3)
     real(DEVDP)     ::  tmp_tens(3,3),tmp_tens1(3,3),tmp_tens2(3,3)
     real(DEVDP)     ::  tmp_d1(3)
@@ -846,22 +846,8 @@ subroutine ffdev_hessian_dihedrals(top,geo)
         b2 = b(1)**2 + b(2)**2 + b(3)**2
         gv = sqrt( g(1)**2 + g(2)**2 + g(3)**2 )
 
-        ! calculate scp and phi
-        scp = (a(1)*b(1)+a(2)*b(2)+a(3)*b(3))/sqrt(a2*b2)
-        if ( scp .gt.  1.0 ) then
-                scp =  1.0
-                phi = acos (1.0) ! const
-        else if ( scp .lt. -1.0 ) then
-                scp = -1.0
-                phi = acos (-1.0) ! const
-        else
-            phi = acos ( scp )
-        end if
-        if( g(1)*(a(2)*b(3)-a(3)*b(2)) &
-           +g(2)*(a(3)*b(1)-a(1)*b(3)) &
-           +g(3)*(a(1)*b(2)-a(2)*b(1)) .gt. 0) then
-                    phi = -phi
-        end if
+        ! Signed torsion near planar geometries. Here g points from k to j.
+        phi = atan2(dot_product(a,h)*gv,dot_product(a,b))
 
         ! regularize
         phi = modulo(phi+DEV_PI,2.0d0*DEV_PI)-DEV_PI
@@ -1102,7 +1088,7 @@ subroutine ffdev_hessian_impropers(top,geo)
     ! --------------------------------------------
     integer         ::  i,j,k,l,ic,ip
     real(DEVDP)     ::  f(3),g(3),h(3),a(3),b(3)
-    real(DEVDP)     ::  fg,hg,a2,b2,gv,scp,phi,f1,f2,arg,sarg,carg
+    real(DEVDP)     ::  fg,hg,a2,b2,gv,phi,f1,f2,arg,sarg,carg
     real(DEVDP)     ::  di(3),dj(3),dk(3),dl(3)
     real(DEVDP)     ::  tmp_tens(3,3),tmp_tens1(3,3),tmp_tens2(3,3)
     real(DEVDP)     ::  tmp_d1(3)
@@ -1136,22 +1122,8 @@ subroutine ffdev_hessian_impropers(top,geo)
         b2 = b(1)**2 + b(2)**2 + b(3)**2
         gv = sqrt( g(1)**2 + g(2)**2 + g(3)**2 )
 
-        ! calculate scp and phi
-        scp = (a(1)*b(1)+a(2)*b(2)+a(3)*b(3))/sqrt(a2*b2)
-        if ( scp .gt.  1.0 ) then
-                scp =  1.0
-                phi = acos (1.0)    ! const
-        else if ( scp .lt. -1.0 ) then
-                scp = -1.0
-                phi = acos (-1.0)   ! const
-        else
-            phi = acos ( scp )
-        end if
-        if( g(1)*(a(2)*b(3)-a(3)*b(2)) &
-           +g(2)*(a(3)*b(1)-a(1)*b(3)) &
-           +g(3)*(a(1)*b(2)-a(2)*b(1)) .gt. 0) then
-                    phi = -phi
-        end if
+        ! Signed torsion near planar geometries. Here g points from k to j.
+        phi = atan2(dot_product(a,h)*gv,dot_product(a,b))
 
     ! calculate energy
         arg = 2.0*phi - top%improper_types(ic)%g
