@@ -136,6 +136,10 @@ program ffdev_mmoptimize
     call ffdev_utils_heading(DEV_OUT,'Geometry Optimization',':')
     call ffdev_topology_finalize_setup(top)
     call ffdev_geoopt_run(DEV_OUT,top,geo)
+    if( geo%constraint_failure /= '' ) then
+        call ffdev_geoopt_closetraj
+        call ffdev_utils_exit(DEV_ERR,1,'Constraint optimization failed. Final coordinates not written.')
+    end if
 
     ! finalize all -------------------------------------------------------------
     write(DEV_OUT,*)

@@ -37,6 +37,11 @@ character(len=MAX_PATH) :: OptTrajName       = 'traj.xyz'   ! trajectory name
 logical                 :: OptRstInPtsFormat = .false.      ! output result as pts
 
 ! === [minimization] ===========================================================
+! Augmented Lagrangian controls ordered by distance and angular CVs
+logical         :: ExactConstraints = .false.
+integer         :: ALMaxIter
+real(DEVDP)     :: ALTol(2),ALMu(2),ALMuMax(2),ALMuFactor,ALContract,ALRcond
+
 integer         :: OptimizationMethod
 integer         :: NOptSteps                ! max number of steps
 integer         :: OutSamples               ! how often write results
@@ -65,8 +70,8 @@ type(XYZFILE_TYPE)  :: OptTrajFile
 
 !-------------------------------------------------------------------------------
 ! statistics
-integer(8)      :: NumberOfRuns         ! total number of geometry optimizations
-integer(8)      :: NumberOfFailedRuns   ! total number of failed geometry optimizations
-integer(8)      :: NumberOfGrdEvals     ! total number of gradient evaluations
+integer(8)      :: NumberOfRuns        = 0   ! total number of geometry optimizations
+integer(8)      :: NumberOfFailedRuns  = 0   ! total number of failed geometry optimizations
+integer(8)      :: NumberOfGrdEvals    = 0   ! total number of gradient evaluations
 
 end module ffdev_geoopt_dat

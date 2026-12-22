@@ -1,0 +1,146 @@
+.TH MMOPTIMIZE 1 "" "FFDevel" "User Commands"
+.SH NAME
+mmoptimize \- optimize Cartesian coordinates with optional restraints or exact constraints
+.SH SYNOPSIS
+.B mmoptimize
+.I control
+.RI [ topology " [" input " [" final ]]]
+.SH DESCRIPTION
+.B mmoptimize
+minimizes the physical MM potential, including any selected solvent,
+with the specified treatment of the input RST entries.
+The input point contains XYZ coordinates and optional PTS records.
+.PP
+.B genpoints
+uses the same [minimize] section for base and sibling points.
+For parameter fitting, put [minimize] in a {MMOPT} group in the
+.B ffoptimize
+control file before the affected evaluation or fitting stages.
+The [optgeo] section controls whether to optimize training points.
+.SH EXAMPLE
+.nf
+[files]
+topology        molecule.stop
+input           point.pts
+final           optimized.pts
+ptsformat       on
+
+[minimize]
+method          l-bfgs
+rstmode         constraints
+steps           5000
+maxrmsg         0.001
+maxg            0.001
+drvsteps        0
+al_maxiter      30
+al_disttol      1.0e-6
+al_angtol       1.0e-6
+al_mu_dist      100.0
+al_mu_ang       100.0
+al_mu_factor    5.0
+al_mu_max_dist  1.0e6
+al_mu_max_ang   1.0e6
+al_contract     0.25
+al_rcond        1.0e-8
+.fi
+.SH MODES
+.TP
+.B rstmode restraints
+Default. Apply harmonic restraints with the existing force constants
+and optional driving schedule. This mode also supports steepest descent.
+.TP
+.B rstmode constraints
+Use an augmented Lagrangian (AL) with a fresh Cartesian L-BFGS solve
+for each outer iteration. Requires method l-bfgs and drvsteps 0 for
+points with constraints. Without RST entries the ordinary optimizer runs.
+.B minenergychange
+is ignored during AL solves.
+.SH CONSTRAINT CONTROLS
+The example shows the default numerical controls. The penalty settings
+are initial engineering choices and may need tuning for a given system.
+.TP
+.B steps, al_maxiter
+Total MM gradient evaluation budget and maximum number of outer solves.
+Every inner starting point and line-search trial evaluated by MM counts.
+A trial rejected before calling MM costs no evaluation.
+If validation fails before optimization, one physical evaluation is
+counted when refreshing a finite input geometry.
+Final diagnostics reuse the accepted MM gradient.
+.TP
+.B al_disttol, al_angtol
+Positive tolerances for every distance in angstroms and every angle or
+torsion in radians. The default angular tolerance is about 0.0000573 degrees.
+RST input and output angles are in degrees.
+Torsion residuals wrap to [\-pi,pi). Crossing the coordinate representation
+boundary is allowed. A residual within 1e-8 radians of the antipodal cut,
+or a trial residual jump of at least pi from the accepted point,
+terminates the solve with failure.
+.TP
+.B maxrmsg, maxg
+Both the RMS over all 3N Cartesian components and the largest absolute
+component of the Lagrangian gradient must satisfy their positive limits
+in kcal/mol/angstrom. Every constraint must simultaneously meet its tolerance.
+Convergence establishes first-order stationarity. It does not certify a local minimum.
+.TP
+.B al_mu_dist, al_mu_ang
+Positive initial penalties in kcal/mol/angstrom squared and
+kcal/mol/radian squared, respectively.
+The fixed inner objective adds lambda*c + mu*c*c/2 for each residual
+c = actual minus target. Multipliers start at zero on each run.
+After an inner solve meets both gradient limits, lambda increases by mu*c.
+The inner gradient then equals the updated stationarity residual
+g_MM + J*lambda, where columns of J are Cartesian CV derivatives.
+.TP
+.B al_mu_factor, al_mu_max_dist, al_mu_max_ang, al_contract
+Track the maximum absolute residual divided by its tolerance separately
+for distances and angular CVs. When a group exceeds one and exceeds
+al_contract times its previous violation, multiply its penalty by
+al_mu_factor up to its maximum. The factor must exceed one, the contraction
+must lie strictly between zero and one and the maxima must be at least
+the initial values. Multiplier updates continue at the cap.
+.TP
+.B al_rcond
+Relative singular-value cutoff in (0,1) for the diagnostic rank of
+the Jacobian after normalizing each column to unit Euclidean norm.
+All constraints remain active, including redundant ones. Multipliers
+may be nonunique in a rank-deficient system.
+.SH OUTPUT
+E_MM is the physical energy. E_AL includes the linear and quadratic terms
+using the multipliers and penalties held fixed during the completed solve.
+Both are in kcal/mol. MAXDIST is in angstroms and MAXANG in degrees.
+RMSKKT and MAXKKT use the updated multipliers.
+The final table reports the actual values, signed deviations and multipliers
+in kcal/mol/angstrom or kcal/mol/radian. For an independent constraint,
+the relaxed energy derivative with respect to the target is minus lambda.
+.PP
+.B outsamples
+controls the evaluation interval between completed outer solve reports.
+The first and last successful solves are always shown.
+.B trajsamples
+samples Cartesian trials. The final gradient requested by
+.B printfinalgrad
+is the physical MM gradient, which can be nonzero at convergence.
+.PP
+Exact-mode PTS output retains the requested targets and writes more
+significant digits for coordinates and targets in the existing fields.
+Harmonic output retains the measured CVs.
+No multiplier or optimization-mode marker is serialized.
+.SH FAILURES AND LIMITATIONS
+An undefined CV, line-search failure or exhausted budget is a failed
+optimization. General nonconvergence does not establish infeasibility.
+.B mmoptimize
+returns a nonzero status without writing a final structure.
+.B genpoints
+skips failed points.
+.B ffoptimize
+marks the geometry as failed, counts the failure and continues fitting.
+Each penalty retains its existing handling of failed geometries.
+.PP
+Geometry-response SIA excludes exact-constrained results and reports
+the exclusions. The marker applies to successful optimizations in memory.
+A reloaded PTS point has no optimization history.
+Physical energy, gradient, Hessian, IHess and fixed-geometry sensitivities
+contain no AL terms.
+.SH SEE ALSO
+.BR ffoptimize (1),
+.BR ffhessian (1)

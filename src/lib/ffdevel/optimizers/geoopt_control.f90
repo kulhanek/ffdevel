@@ -32,6 +32,7 @@ subroutine ffdev_geoopt_ctrl_minimize(fin)
 
     use ffdev_geoopt_dat
     use ffdev_geoopt
+    use ieee_arithmetic
     use prmfile
     use ffdev_utils
 
@@ -53,6 +54,7 @@ subroutine ffdev_geoopt_ctrl_minimize(fin)
             case(MINIMIZATION_LBFGS)
                 write(DEV_OUT,15) 'l-bfgs'
         end select
+        write(DEV_OUT,115) 'restraints'
         write(DEV_OUT,25) NOptSteps
         write(DEV_OUT,35) MaxRMSG
         write(DEV_OUT,45) MaxG
@@ -86,6 +88,21 @@ subroutine ffdev_geoopt_ctrl_minimize(fin)
         end select
     end if
 
+    string = 'restraints'
+    if( prmfile_get_string_by_key(fin,'rstmode',string) ) then
+        select case(string)
+            case('constraints')
+                ExactConstraints = .true.
+            case('restraints')
+                ExactConstraints = .false.
+            case default
+                call ffdev_utils_exit(DEV_ERR,1,'Unknown rstmode, expected restraints or constraints!')
+        end select
+        write(DEV_OUT,110) trim(string)
+    else
+        write(DEV_OUT,115) 'restraints'
+    end if
+
     ! minimization criteria
     if( prmfile_get_integer_by_key(fin,'steps', NOptSteps)) then
         write(DEV_OUT,20) NOptSteps
@@ -98,6 +115,7 @@ subroutine ffdev_geoopt_ctrl_minimize(fin)
 
     if( prmfile_get_real8_by_key(fin,'maxrmsg', MaxRMSG)) then
         write(DEV_OUT,30) MaxRMSG
+        if( .not. ieee_is_finite(MaxRMSG) ) call ffdev_utils_exit(DEV_ERR,1,'maxrmsg must be finite!')
         if( MaxRMSG .le. 0.0d0 ) then
             call ffdev_utils_exit(DEV_ERR,1,'maxrmsg has to be grater than zero!')
         end if
@@ -107,6 +125,7 @@ subroutine ffdev_geoopt_ctrl_minimize(fin)
 
     if( prmfile_get_real8_by_key(fin,'maxg', MaxG)) then
         write(DEV_OUT,40) MaxG
+        if( .not. ieee_is_finite(MaxG) ) call ffdev_utils_exit(DEV_ERR,1,'maxg must be finite!')
         if( MaxG .le. 0.0d0 ) then
             call ffdev_utils_exit(DEV_ERR,1,'maxg has to be grater than zero!')
         end if
@@ -152,7 +171,9 @@ subroutine ffdev_geoopt_ctrl_minimize(fin)
         write(DEV_OUT,95) DrvSteps
     end if
 
+    if( ExactConstraints ) call read_al_controls(fin)
     if( DrvSteps .gt. NOptSteps ) then
+        if( ExactConstraints ) call ffdev_utils_exit(DEV_ERR,1,'drvsteps exceeds steps. Set drvsteps=0 for constraints!')
         call ffdev_utils_exit(DEV_ERR,1,'drvsteps has to be smaller than or equal to steps!')
     end if
 
@@ -160,6 +181,8 @@ subroutine ffdev_geoopt_ctrl_minimize(fin)
 
     return
 
+110  format ('Restraint mode (rstmode)               = ',a16)
+115  format ('Restraint mode (rstmode)               = ',a16,'              (default)')
  10  format ('Energy minimization method (method)    = ',a16)
  15  format ('Energy minimization method (method)    = ',a16,'              (default)')
  20  format ('Maximum of minimization steps (steps)  = ',i12)
@@ -180,6 +203,64 @@ subroutine ffdev_geoopt_ctrl_minimize(fin)
  95  format ('Number of driving steps (drvsteps)     = ',i12,'                  (default)')
 
 end subroutine ffdev_geoopt_ctrl_minimize
+
+!===============================================================================
+! subroutine read_al_controls
+!===============================================================================
+
+subroutine read_al_controls(fin)
+
+    use ffdev_geoopt_dat
+    use ffdev_utils
+    use prmfile
+    use ieee_arithmetic
+
+    implicit none
+    type(PRMFILE_TYPE)  :: fin
+    ! --------------------------------------------
+    logical             :: specified
+    ! --------------------------------------------------------------------------
+
+    specified = prmfile_get_integer_by_key(fin,'al_maxiter',ALMaxIter)
+    write(DEV_OUT,'(a,i12,a)') 'Maximum AL iterations (al_maxiter)     = ',ALMaxIter,merge('          ',' (default)',specified)
+    if( ALMaxIter <= 0 ) call ffdev_utils_exit(DEV_ERR,1,'al_maxiter must be positive!')
+    call read_positive('Distance tolerance [A]','al_disttol',ALTol(1))
+    call read_positive('Angular tolerance [rad]','al_angtol',ALTol(2))
+    if( ALTol(2) > huge(1.0d0)/DEV_R2D ) call ffdev_utils_exit(DEV_ERR,1,'al_angtol too large!')
+    write(DEV_OUT,'(a,es16.8)') 'Angular tolerance (degrees)            = ',ALTol(2)*DEV_R2D
+    call read_positive('Initial distance penalty','al_mu_dist',ALMu(1))
+    call read_positive('Initial angular penalty','al_mu_ang',ALMu(2))
+    call read_positive('Penalty increase','al_mu_factor',ALMuFactor)
+    call read_positive('Max distance penalty','al_mu_max_dist',ALMuMax(1))
+    call read_positive('Max angular penalty','al_mu_max_ang',ALMuMax(2))
+    call read_positive('Contraction target','al_contract',ALContract)
+    call read_positive('Relative rank cutoff','al_rcond',ALRcond)
+    if( any(ALMuMax < ALMu) ) call ffdev_utils_exit(DEV_ERR,1,'AL penalty maximum below initial penalty!')
+    if( ALMuFactor <= 1 ) call ffdev_utils_exit(DEV_ERR,1,'al_mu_factor must exceed one!')
+    if( ALContract >= 1 ) call ffdev_utils_exit(DEV_ERR,1,'al_contract must be below one!')
+    if( ALRcond >= 1 ) call ffdev_utils_exit(DEV_ERR,1,'al_rcond must be below one!')
+
+contains
+
+    ! ==========================================================================
+    ! subroutine read_positive
+    ! ==========================================================================
+
+    subroutine read_positive(label,key,value)
+
+        character(*)    :: label,key
+        real(DEVDP)     :: value
+        ! ----------------------------------------------------------------------
+
+        specified = prmfile_get_real8_by_key(fin,key,value)
+        write(DEV_OUT,'(a,a,es16.8,a)') label//' ('//key//')',repeat(' ',36-len(label)-len(key))//'= ', &
+                                         value,merge('          ',' (default)',specified)
+        if( .not. ieee_is_finite(value) ) call ffdev_utils_exit(DEV_ERR,1,key//' must be finite!')
+        if( value <= 0 ) call ffdev_utils_exit(DEV_ERR,1,key//' must be positive!')
+
+    end subroutine read_positive
+
+end subroutine read_al_controls
 
 !===============================================================================
 !-------------------------------------------------------------------------------

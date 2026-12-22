@@ -26,6 +26,7 @@ use ffdev_geometry_dat, only: GEOMETRY
 
 implicit none
 private
+integer,parameter,public :: SIA_EXACT_CONSTRAINTS = -5
 public :: ffdev_sia_parameter_label
 public :: ffdev_sia_init, ffdev_sia_add_block, ffdev_sia_report
 public :: ffdev_sia_geometry_response, ffdev_sia_geometry_block
@@ -198,7 +199,7 @@ end subroutine ffdev_sia_gradient_block
 ! Solve H dx/dp = -d(grad E)/dp in the space of internal displacements.
 ! Positive info identifies an undefined restraint. Negative info indicates
 ! insufficient atoms (-1), failed diagonalization (-2), negative curvature
-! (-3) or absence of positive modes (-4).
+! (-3), absence of positive modes (-4) or unsupported exact constraint response (-5).
 ! ==============================================================================
 
 subroutine ffdev_sia_geometry_response(sia,top,geo,response,info)
@@ -222,6 +223,10 @@ subroutine ffdev_sia_geometry_response(sia,top,geo,response,info)
     integer,allocatable                     :: iwork(:)
     ! --------------------------------------------------------------------------
 
+    if( geo%exact_constraints .and. geo%nrst > 0 ) then
+        info = SIA_EXACT_CONSTRAINTS
+        return
+    end if
     m = geo%natoms
     n = 3*m
     info = -1

@@ -87,6 +87,8 @@ type GEOMETRY
     real(DEVDP),pointer     :: ihess_angles(:)  ! hessian in internal coordinates - angles
 
 ! target data
+    logical                 :: exact_constraints = .false.  ! last successful AL result
+    character(96)           :: constraint_failure = ''
     logical                 :: trg_crd_optimized    ! indicates that the geometry was MM optimized
     logical                 :: trg_crd_optfailed    ! indicates that the geometry optimization failed
     logical                 :: trg_ene_loaded

@@ -67,6 +67,8 @@ subroutine ffdev_geometry_init(geo)
     geo%trg_freq_loaded     = .false.
     geo%trg_ihess_loaded    = .false.
     geo%trg_esp_loaded      = .false.
+    geo%exact_constraints = .false.
+    geo%constraint_failure = ''
     geo%trg_crd_optimized   = .false.
     geo%trg_crd_optfailed   = .false.
     geo%esp_npoints         = 0
@@ -830,7 +832,9 @@ subroutine ffdev_geometry_write_optpts(geo,fout)
     type(GEOMETRY), intent(in) :: geo
     integer, intent(in) :: fout
     integer             :: i,write_stat
+    real(DEVDP)         :: value
     character(len=255)  :: buffer
+    character(40)       :: coord_fmt,rst_fmt
     ! --------------------------------------------------------------------------
 
     ! number of atoms
@@ -845,9 +849,15 @@ subroutine ffdev_geometry_write_optpts(geo,fout)
         call ffdev_utils_exit(DEV_ERR,1,'Unable to save title!')
     end if
 
-    ! save geometry - mandatory
+    ! Keep the same PTS fields. Avoid rounding away small constraint tolerances.
+    coord_fmt = '(a2,3(1x,f12.6))'
+    rst_fmt = '(i3,1x,a1,1x,f20.6,4(1x,i6))'
+    if( geo%exact_constraints ) then
+        coord_fmt = '(a2,3(1x,es23.15))'
+        rst_fmt = '(i3,1x,a1,1x,es23.15,4(1x,i6))'
+    end if
     do i=1,geo%natoms
-        write(fout,'(A2,1X,F12.6,1X,F12.6,1X,F12.6)',iostat = write_stat) &
+        write(fout,coord_fmt,iostat = write_stat) &
                        pt_symbols(geo%z(i)), geo%crd(1,i), geo%crd(2,i), geo%crd(3,i)
         if( write_stat .ne. 0 ) then
             call ffdev_utils_exit(DEV_ERR,1,'Unable to save line with coordinates!')
@@ -870,31 +880,24 @@ subroutine ffdev_geometry_write_optpts(geo,fout)
             call ffdev_utils_exit(DEV_ERR,1,'Unable to save line with RST!')
         end if
         do i=1,geo%nrst
-            ! here - we use intentionally the current CV values
+            ! Preserve exact targets. Harmonic scans store measured values.
+            value = merge(geo%rst(i)%trg_value,geo%rst(i)%value,geo%exact_constraints)
             select case(trim(geo%rst(i)%cvtype))
                 case('B')
-                    write(fout,10,iostat = write_stat) i, geo%rst(i)%value, &
-                            geo%rst(i)%ai(1), geo%rst(i)%ai(2)
-                case('A')
-                    write(fout,20,iostat = write_stat) i, geo%rst(i)%value * DEV_R2D, &
-                            geo%rst(i)%ai(1), geo%rst(i)%ai(2), geo%rst(i)%ai(3)
-                case('D')
-                    write(fout,30,iostat = write_stat) i, geo%rst(i)%value * DEV_R2D, &
-                            geo%rst(i)%ai(1), geo%rst(i)%ai(2), geo%rst(i)%ai(3), geo%rst(i)%ai(4)
+                    ! Already in angstroms
+                case('A','D')
+                    value = value * DEV_R2D
                 case default
                     write(buffer,'(A,A,A,I3)') 'Unsupported RST type ',trim(geo%rst(i)%cvtype),'! RST CV = ',i
                     call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
             end select
+            write(fout,rst_fmt,iostat=write_stat) i,geo%rst(i)%cvtype,value,geo%rst(i)%ai
             if( write_stat .ne. 0 ) then
                 write(buffer,'(A,I3)') 'Unable to save line with CV = ',i
                 call ffdev_utils_exit(DEV_ERR,1,trim(buffer))
             end if
         end do
     end if
-
-10 format(I3,1X,'B',1X,F20.6,1X,I6,1X,I6)
-20 format(I3,1X,'A',1X,F20.6,1X,I6,1X,I6,1X,I6)
-30 format(I3,1X,'D',1X,F20.6,1X,I6,1X,I6,1X,I6,1X,I6)
 
 end subroutine ffdev_geometry_write_optpts
 
@@ -1343,6 +1346,8 @@ subroutine ffdev_geometry_copy(geo1,geo2)
         geo1%crd(:,:) = geo2%crd(:,:)
     end if
 
+    geo1%exact_constraints = geo2%exact_constraints
+    geo1%constraint_failure = geo2%constraint_failure
     geo1%nrst = geo2%nrst
     if( geo1%natoms .gt. 0 ) then
         allocate(geo1%rst(geo1%nrst), stat = alloc_stat)
@@ -1522,8 +1527,6 @@ real(DEVDP) function ffdev_geometry_get_dihedral(crd,ai,aj,ak,al)
     integer         :: ak
     integer         :: al
     ! --------------------------------------------
-    real(DEVDP)     ::  scp,phi
-    real(DEVDP)     ::  bjinv, bkinv, bj2inv, bk2inv
     real(DEVDP)     ::  rji(3),rjk(3),rkl(3),rnj(3),rnk(3)
     ! --------------------------------------------------------------------------
 
@@ -1538,28 +1541,8 @@ real(DEVDP) function ffdev_geometry_get_dihedral(crd,ai,aj,ak,al)
     rnk(2) = -rjk(3)*rkl(1) + rjk(1)*rkl(3)
     rnk(3) = -rjk(1)*rkl(2) + rjk(2)*rkl(1)
 
-    bj2inv = 1.0d0/(rnj(1)**2 + rnj(2)**2 + rnj(3)**2 )
-    bk2inv = 1.0d0/(rnk(1)**2 + rnk(2)**2 + rnk(3)**2 )
-    bjinv = sqrt(bj2inv)
-    bkinv = sqrt(bk2inv)
-
-    ! calculate scp and phi
-    scp = (rnj(1)*rnk(1)+rnj(2)*rnk(2)+rnj(3)*rnk(3))*(bjinv*bkinv)
-    if ( scp .gt.  1.0 ) then
-            scp =  1.0
-            phi = acos (1.0) ! const
-    else if ( scp .lt. -1.0 ) then
-            scp = -1.0
-            phi = acos (-1.0) ! const
-    else
-        phi = acos ( scp )
-    end if
-    if(rjk(1)*(rnj(2)*rnk(3)-rnj(3)*rnk(2)) &
-       +rjk(2)*(rnj(3)*rnk(1)-rnj(1)*rnk(3)) &
-       +rjk(3)*(rnj(1)*rnk(2)-rnj(2)*rnk(1)) .lt. 0) then
-                phi = -phi
-    end if
-    ffdev_geometry_get_dihedral = phi
+    ! Keep the signed angle accurate near planar torsions, as in ffdev_energy_dihedrals.
+    ffdev_geometry_get_dihedral = atan2(-dot_product(rnj,rkl)*norm2(rjk),dot_product(rnj,rnk))
 
 end function ffdev_geometry_get_dihedral
 

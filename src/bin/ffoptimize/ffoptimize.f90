@@ -23,6 +23,7 @@ program ffdev_optimize_program
     use ffdev_variables
     use prmfile
     use ffdev_targetset_control
+    use ffdev_geoopt, only: ffdev_geoopt_set_default
     use ffdev_parameters
     use ffdev_parameters_dat
     use ffdev_parameters_control
@@ -243,6 +244,9 @@ program ffdev_optimize_program
     call ffdev_utils_heading(DEV_OUT,'==========================', '!')
 
     call ffdev_parallel_init
+
+    ! Do not carry the last MMOPT section of the syntax check into earlier stages.
+    call ffdev_geoopt_set_default()
 
     ! reset initial setup
     call ffdev_targetset_ctrl_optgeo_set_default()

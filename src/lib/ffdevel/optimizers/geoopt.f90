@@ -37,6 +37,14 @@ subroutine ffdev_geoopt_set_default()
 
 ! === [minimize] ===============================================================
     OptimizationMethod  = MINIMIZATION_LBFGS
+    ExactConstraints    = .false.
+    ALMaxIter           = 30
+    ALTol               = 1.0d-6
+    ALMu                = 100.0d0
+    ALMuMax             = 1.0d6
+    ALMuFactor          = 5.0d0
+    ALContract          = 0.25d0
+    ALRcond             = 1.0d-8
     NOptSteps           =  5000      ! max number of steps
     OutSamples          =    20      ! how often write results
     TrajSamples         =   100
@@ -113,8 +121,7 @@ subroutine ffdev_geoopt_run(fout,top,geo)
     use ffdev_geoopt_dat
     use ffdev_topology
     use ffdev_geometry
-    use ffdev_restraints
-    use ffdev_timers
+    use ffdev_geoopt_al, only: ffdev_geoopt_run_al
 
     implicit none
     integer         :: fout
@@ -124,6 +131,38 @@ subroutine ffdev_geoopt_run(fout,top,geo)
 
     geo%trg_crd_optimized = .false.
     geo%trg_crd_optfailed = .false.
+
+    geo%exact_constraints = .false.
+    geo%constraint_failure = ''
+    if( ExactConstraints .and. geo%nrst > 0 ) then
+        call ffdev_geoopt_run_al(fout,top,geo)
+    else
+        call opt_legacy(fout,top,geo)
+    end if
+
+    geo%trg_crd_optimized = .true.
+    !$omp atomic
+    NumberOfRuns = NumberOfRuns + 1
+    !$omp end atomic
+
+end subroutine ffdev_geoopt_run
+
+!===============================================================================
+! subroutine opt_legacy
+!===============================================================================
+
+subroutine opt_legacy(fout,top,geo)
+
+    use ffdev_geoopt_dat
+    use ffdev_topology
+    use ffdev_geometry
+    use ffdev_restraints
+
+    implicit none
+    integer         :: fout
+    type(TOPOLOGY)  :: top
+    type(GEOMETRY)  :: geo
+    ! --------------------------------------------------------------------------
 
     ! init driving mode
     if( DrvSteps .gt. 0 ) then
@@ -146,13 +185,7 @@ subroutine ffdev_geoopt_run(fout,top,geo)
             call opt_lbfgs(fout,top,geo)
     end select
 
-    geo%trg_crd_optimized = .true.
-
-    !$omp atomic
-    NumberOfRuns =  NumberOfRuns + 1
-    !$omp end atomic
-
-end subroutine ffdev_geoopt_run
+end subroutine opt_legacy
 
 !===============================================================================
 ! subroutine ffdev_geoopt_opentraj

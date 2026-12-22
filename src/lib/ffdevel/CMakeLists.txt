@@ -77,6 +77,7 @@ SET(FFDEVEL_SRC
 
         optimizers/geoopt_dat.f90
         optimizers/geoopt_control.f90
+        optimizers/geoopt_al.f90
         optimizers/geoopt.f90
 
         optimizers/ffopt_dat.f90

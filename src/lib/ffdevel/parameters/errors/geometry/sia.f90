@@ -21,6 +21,7 @@ use ffdev_constants
 use ffdev_variables, only: DEV_OUT
 use ffdev_errors_dat, only: ErrorFceType
 use ffdev_sia_dat, only: SIA_TYPE, sia_cache
+use ffdev_sia_core, only: SIA_EXACT_CONSTRAINTS
 use ffdev_sia_core, only: ffdev_sia_init, ffdev_sia_report, ffdev_sia_geometry_response, ffdev_sia_geometry_block
 
 implicit none
@@ -50,7 +51,7 @@ subroutine ffdev_err_geometry_sia_summary(err_item,observable,bweight,lock,mw,al
     ! --------------------------------------------
     type(SIA_TYPE)                  :: sia
     integer,parameter               :: batch = 128
-    integer                         :: i,j,n,rows,first,previous
+    integer                         :: i,j,n,rows,first,previous,excluded
     integer,allocatable             :: phase(:),component(:)
     real(DEVDP),allocatable         :: jac(:,:)
     real(DEVDP)                     :: w,totw,denom
@@ -64,6 +65,7 @@ subroutine ffdev_err_geometry_sia_summary(err_item,observable,bweight,lock,mw,al
     if( present(bweight) ) boltzmann = bweight
     local_cache = .not. allocated(sia_cache)
     if( local_cache ) allocate(sia_cache(nsets))
+    excluded = 0
     totw = 0.0d0
     do i=1,nsets
         if( size(sia%ids) == 0 ) exit
@@ -90,6 +92,11 @@ subroutine ffdev_err_geometry_sia_summary(err_item,observable,bweight,lock,mw,al
                 associate(g => sets(i)%geo(j),cached => sia_cache(i)%geo(j))
                     if( .not. g%trg_crd_optimized .or. g%trg_crd_optfailed ) cycle
                     if( observable == SIA_RMSD .and. .not. g%trg_crd_loaded ) cycle
+                    if( g%exact_constraints .and. g%nrst > 0 ) then
+                        if( cached%info /= SIA_EXACT_CONSTRAINTS ) call get_response()
+                        excluded = excluded + 1
+                        cycle
+                    end if
                     w = g%weight
                     if( boltzmann .and. .not. sets(i)%isref ) then
                         w = w*exp(-g%trg_energy/(DEV_Rgas*sets(i)%temperature))
@@ -119,6 +126,10 @@ subroutine ffdev_err_geometry_sia_summary(err_item,observable,bweight,lock,mw,al
         end associate
     end do
     if( local_cache ) deallocate(sia_cache)
+    if( excluded > 0 ) then
+        write(DEV_OUT,'(a,i0,a,i0)') '# Geometry SIA excludes exact constraints. Geometries excluded: ',excluded, &
+                                      ', retained rows: ',sia%nrows
+    end if
     call ffdev_sia_report(sia,trim(err_item%Title),totw,err_item%PrintSIAMatrix,err_item%SIAInfo)
 
 contains
@@ -205,7 +216,9 @@ contains
         associate(top => sets(i)%top,g => sets(i)%geo(j),cached => sia_cache(i)%geo(j))
             call ffdev_sia_geometry_response(sia,top,g,cached%dxdp,cached%info)
             select case(cached%info)
-                case(:-4)
+                case(SIA_EXACT_CONSTRAINTS)
+                    write(DEV_OUT,'(a,2i6)') '# Exact constraint response unavailable, skipping set/geometry ',i,j
+                case(-4)
                     write(DEV_OUT,'(a,2i6)') '# No positive Hessian modes, skipping set/geometry ',i,j
                 case(-3)
                     write(DEV_OUT,'(a,2i6)') '# Negative Hessian mode, skipping set/geometry ',i,j
