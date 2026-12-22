@@ -132,7 +132,7 @@ integer,parameter       :: PAC_SOURCE_GEO               = 2
 ! === [control] ================================================================
 integer         :: NBParamsMode         = NB_PARAMS_MODE_LIKE_ONLY  ! mode for determination of NB parameters
 logical         :: PACAsPrms            = .false.                   ! partial atomic charges as parameters
-logical         :: OnlyDefinedDihItems  = .true.
+logical         :: OnlyDefinedDihItems  = .false.
 logical         :: LockDihC_PN1         = .true.
 logical         :: ResetAllSetup        = .true.
 integer         :: GlbRngSeed           = 5489                      ! random number generator setup
