@@ -25,7 +25,7 @@ program siapoints
     use ffdev_utils
     use prmfile
     use ffdev_targetset_control, only: ffdev_targetset_ctrl,set_records
-    use ffdev_targetset_dat, only: sets,nsets
+    use ffdev_targetset_dat, only: sets,nsets,SaveSumLogs
     use ffdev_targetset, only: ffdev_targetset_init_pts
     use ffdev_parameters, only: ffdev_parameters_init,ffdev_parameters_to_tops
     use ffdev_parameters_dat, only: params,nparams
@@ -63,6 +63,9 @@ program siapoints
     if( .not. prmfile_open_group(fin,'MAIN') ) call fail('Missing {MAIN} group')
     call ffdev_siapoints_ctrl_files(fin)
     call ffdev_siapoints_ctrl_control(fin)
+
+    ! SIA point selection does not generate penalty logs
+    SaveSumLogs = .false.
     call ffdev_targetset_ctrl(fin,.false.,records)
     if( prmfile_count_ulines(fin,'TARGETS') /= 0 ) call fail('Unprocessed TARGETS lines')
     if( count(.not. sets(:)%isref) /= 1 ) call fail('Specify one candidate SET plus optional reference sets')
