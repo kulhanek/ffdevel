@@ -595,10 +595,10 @@ subroutine ffdev_hessian_print_trg_ihess_bonds(top,geo,onlyffopt)
     write(DEV_OUT,180) rmse
 
 100 format('# Individual bonds')
-110 format('# --------------------------- = ----------------------------- -----------------------------')
-120 format('# Indx Name Type  RIdx  RName    Indx  Name Type  RIdx  RName K(target) K(model)  diff(2-1)')
-130 format('# ---- ---- ---- ------ ----- = ------ ---- ---- ------ ----- --------- --------- ---------')
-140 format(I6,1X,A4,1X,A4,1X,I6,1X,A5,3X,I6,1X,A4,1X,A4,1X,I6,1X,A5,1X,F9.4,1X,F9.4,1X,F9.4)
+110 format('# --------------------------- = ----------------------------- -------------------------------')
+120 format('# Indx Name Type  RIdx  RName    Indx  Name Type  RIdx  RName   Hii(QM)   Hii(MM) Diff(MM-QM)')
+130 format('# ---- ---- ---- ------ ----- = ------ ---- ---- ------ ----- --------- --------- -----------')
+140 format(I6,1X,A4,1X,A4,1X,I6,1X,A5,3X,I6,1X,A4,1X,A4,1X,I6,1X,A5,1X,F9.4,1X,F9.4,1X,F11.4)
 150 format('# Minimum unsigned difference (SUD)  = ',F9.4)
 160 format('# Largest unsigned difference (MUD)  = ',F9.4)
 170 format('# Average unsigned difference (AD)   = ',F9.4)
@@ -681,12 +681,12 @@ subroutine ffdev_hessian_print_trg_ihess_angles(top,geo,onlyffopt)
 
 100 format('# Individual angles')
 110 format('# --------------------------- = ----------------------------- =&
-           & ----------------------------- -----------------------------')
+           & ----------------------------- --------------------------------')
 120 format('# Indx Name Type  RIdx  RName    Indx  Name Type  RIdx  RName&
-           &    Indx  Name Type  RIdx  RName K(target) K(model)   diff(2-1)')
+           &    Indx  Name Type  RIdx  RName   Hii(QM)   Hii(MM) Diff(MM-QM)')
 130 format('# ---- ---- ---- ------ ----- = ------ ---- ---- ------ ----- =&
-             & ------ ---- ---- ------ ----- --------- --------- ---------')
-140 format(I6,1X,A4,1X,A4,1X,I6,1X,A5,3X,I6,1X,A4,1X,A4,1X,I6,1X,A5,3X,I6,1X,A4,1X,A4,1X,I6,1X,A5,1X,F9.2,1X,F9.2,1X,F9.2)
+             & ------ ---- ---- ------ ----- --------- --------- -----------')
+140 format(I6,1X,A4,1X,A4,1X,I6,1X,A5,3X,I6,1X,A4,1X,A4,1X,I6,1X,A5,3X,I6,1X,A4,1X,A4,1X,I6,1X,A5,1X,F9.2,1X,F9.2,1X,F11.2)
 150 format('# Minimum unsigned difference (SUD)  = ',F9.2)
 160 format('# Largest unsigned difference (MUD)  = ',F9.2)
 170 format('# Average unsigned difference (AD)   = ',F9.2)
