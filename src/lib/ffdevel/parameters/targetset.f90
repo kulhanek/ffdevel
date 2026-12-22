@@ -166,7 +166,7 @@ subroutine ffdev_targetset_calc_all
                 if( sets(i)%geo(j)%trg_hess_loaded .and. errors_calc_hess ) then
                     ! calculate hessian
                     !$omp task
-                    call ffdev_hessian_num_all(sets(i)%top,sets(i)%geo(j))
+                    call ffdev_hessian_all(sets(i)%top,sets(i)%geo(j))
                     if( errors_calc_ihess .and. sets(i)%top%nbonds + sets(i)%top%nangles > 0 ) then
                         if( .not. sets(i)%geo(j)%trg_ihess_loaded ) then
                             call ffdev_hessian_calc_trg_ihess(sets(i)%top,sets(i)%geo(j))
@@ -196,7 +196,7 @@ subroutine ffdev_targetset_calc_all
             do j=1,sets(i)%ngeos
                 if( sets(i)%geo(j)%trg_hess_loaded .and. errors_calc_hess ) then
                     ! calculate hessian
-                    call ffdev_hessian_num_all(sets(i)%top,sets(i)%geo(j))
+                    call ffdev_hessian_all(sets(i)%top,sets(i)%geo(j))
                     if( errors_calc_ihess .and. sets(i)%top%nbonds + sets(i)%top%nangles > 0 ) then
                         if( .not. sets(i)%geo(j)%trg_ihess_loaded ) then
                             call ffdev_hessian_calc_trg_ihess(sets(i)%top,sets(i)%geo(j))
