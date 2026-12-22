@@ -29,10 +29,15 @@ contains
 subroutine ffdev_parallel_init()
 
     use ffdev_parallel_dat
+    use ieee_arithmetic
     use prmfile
     !$ use omp_lib
 
     implicit none
+    ! -------------------------------------------
+    type(ieee_status_type) :: environment
+    real(DEVDP),external   :: dlamch
+    real(DEVDP)            :: prec
     ! --------------------------------------------------------------------------
 
     ParallelMode = .false.
@@ -40,6 +45,15 @@ subroutine ffdev_parallel_init()
 
     NumOfThreads = 1
     !$ NumOfThreads = omp_get_max_threads()
+
+    ! LAPACK 3.1.1 initializes shared machine constants on the first DLAMCH call.
+    ! Complete its arithmetic probes before independent DGESDD calls in OpenMP tasks.
+    if( NumOfThreads .gt. 1 ) then
+        call ieee_get_status(environment)
+        call ieee_set_halting_mode(ieee_all,.false.)
+        prec = dlamch('P')
+        call ieee_set_status(environment)
+    end if
 
     write(DEV_OUT,*)
     write(DEV_OUT,10)
