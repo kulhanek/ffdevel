@@ -44,7 +44,7 @@ def run(rows, controls=exact, fail=None, coords=xyz, solvent=False):
         assert res.returncode == 0, log[-1400:]
         pts = out.read_text()
         if rows and controls and exact in controls:
-            projected = "constraint_algorithm projected" in controls
+            projected = "cstmode projected" in controls or "constraint_algorithm projected" in controls
             assert ("# Projected converged" if projected else "# AL converged") in log
             key = "MAXPROJ" if projected else "MAXKKT"
             eta, rms, peak = map(float, re.search(key+r" = (.*)", log).group(1).split())
@@ -63,7 +63,7 @@ def run(rows, controls=exact, fail=None, coords=xyz, solvent=False):
 
 def benchmark():
     # Report the last optimizer gradient (harmonic) or KKT residual (AL).
-    for controls in ("", exact, exact+"al_mu_dist 500\nal_mu_ang 500\n"):
+    for controls in ("", exact, exact+"[al-constraints]\nal_mu_dist 500\nal_mu_ang 500\n"):
         for target in (1.55, 1.56):
             rows = [f"B {target} 1 5", *mixed[1:]]
             log, pts = run(rows, controls)
@@ -97,6 +97,12 @@ with tempfile.TemporaryDirectory() as tmp:
                     f"-Wl,-rpath,{root}/lib", "-lffdevel", "-o", exe], check=True)
     subprocess.run([exe], check=True)
 
+for controls, expected in [(None, "l-bfgs (default)"), ("", "l-bfgs (default)"),
+                           ("method l-bfgs\n", "l-bfgs"), ("method steepest-descent\nsteps 1\n", "steepest-descent")]:
+    log, _ = run([], controls)
+    line = next(line for line in log.splitlines() if "Energy minimization method (method)" in line)
+    assert line.split("=")[1].strip() == expected
+run([], "method steepest-descent-extra\n", "Unknown value for method")
 assert run([], None)[1] == run([])[1]
 assert run([], "method steepest-descent\nsteps 1\n")[1] == run([], exact+"method steepest-descent\nsteps 1\n")[1]
 assert run(mixed, "")[1] == run(mixed, "rstmode restraints\n")[1]
@@ -114,7 +120,7 @@ run(["D 0 1 5 7 8"], fail="Antipodal")
 run(["A 180 1 5 6"], fail="Invalid target")
 run(["B 1 1 1"], fail="repeated atom")
 run(["D 0 1 5 7 9"], fail="atom index")
-run(mixed, exact+"al_maxiter 1\nminenergychange 1e5\n", "Maximum AL outer")
+run(mixed, exact+"minenergychange 1e5\n[al-constraints]\nal_maxiter 1\n", "Maximum AL outer")
 run(mixed, exact+"steps 2\n", "budget exhausted")
 x = [list(map(float, s.split()[1:])) for s in xyz.splitlines()[2:]]
 run([f"B {math.dist(x[0],x[4])} 1 5"], exact+"steps 1\n", "budget exhausted")
@@ -122,10 +128,11 @@ for option, failure in [("method steepest-descent", "require method"), ("drvstep
                         ("al_maxiter 0", "positive"), ("al_disttol 0", "positive"), ("al_angtol NaN", "finite"),
                         ("al_mu_dist -1", "positive"), ("al_mu_ang 1e8", "maximum below"),
                         ("al_mu_factor 1", "exceed"), ("al_contract 1", "below"), ("al_rcond 0", "positive")]:
-    run(mixed, exact+option+"\n", failure)
+    section = "[al-constraints]\n" if option.startswith("al_") else ""
+    run(mixed, exact+section+option+"\n", failure)
 benchmark()
 
-projected = exact+"constraint_algorithm projected\n"
+projected = exact+"cstmode projected\n"
 for method in ("l-bfgs", "steepest-descent"):
     controls = f"method {method}\nsteps 10000\n"
     assert run([], controls)[1] == run([], projected+controls)[1]
@@ -152,7 +159,15 @@ for option, why in [("drvsteps 1", "drvsteps=0"), ("proj_rcond 1", "below one"),
                     ("proj_sd_scale 1e-18", "below coordinate precision"),
                     ("proj_disttol 0", "positive"), ("proj_restore_maxls 0", "positive"),
                     ("proj_angtol NaN", "finite"), ("proj_corr_ratio 2", "below one")]:
-    run(mixed, projected+option+"\n", why)
-log = run(mixed, projected+"proj_rcond 0.66\n", "Constraint rank changed")
+    section = "[projected-constraints]\n" if option.startswith("proj_") else ""
+    run(mixed, projected+section+option+"\n", why)
+log = run(mixed, projected+"[projected-constraints]\nproj_rcond 0.66\n", "Constraint rank changed")
 assert int(re.search(r"history resets = \d+ (\d+)", log).group(1)) > 0
-run(mixed, exact+"constraint_algorithm unknown\n", "Expected constraint_algorithm")
+run(mixed, exact+"cstmode unknown\n", "Unknown value for cstmode")
+run(mixed, "cstmode projected\n", "requires rstmode constraints")
+run(mixed, projected+"constraint_algorithm al\n", "only one constraint selector")
+for mode, section, legacy in [("augmented-lagrangian", "al", "al"), ("projected", "projected", "projected")]:
+    log, pts = run(mixed, exact+f"cstmode {mode}\n")
+    assert f"=== [{section}-constraints]" in log and log.count("-constraints]") == 1
+    assert run(mixed, exact+f"constraint_algorithm {legacy}\n")[1] == pts
+    assert run(mixed, exact+f"cstmode {mode}\n[{section}-constraints]\n{section[:4]}_disttol 1e-6\n")[1] == pts

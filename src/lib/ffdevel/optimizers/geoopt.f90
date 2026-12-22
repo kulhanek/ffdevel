@@ -37,8 +37,8 @@ subroutine ffdev_geoopt_set_default()
 
 ! === [minimize] ===============================================================
     OptimizationMethod  = MINIMIZATION_LBFGS
-    ExactConstraints    = .false.
-    ProjectedConstraints = .false.
+    RstMode             = RSTMODE_RESTRAINTS
+    CstMode             = CONSTRAINTS_AL
     ProjTol             = 1.0d-6
     ProjRcond           = 1.0d-8
     ProjRestoreTol      = 0.1d0
@@ -150,8 +150,8 @@ subroutine ffdev_geoopt_run(fout,top,geo)
 
     geo%exact_constraints = .false.
     geo%constraint_failure = ''
-    if( ExactConstraints .and. geo%nrst > 0 ) then
-        if( ProjectedConstraints ) then
+    if( RstMode == RSTMODE_CONSTRAINTS .and. geo%nrst > 0 ) then
+        if( CstMode == CONSTRAINTS_PC ) then
             call ffdev_geoopt_run_projected(fout,top,geo)
         else
             call ffdev_geoopt_run_al(fout,top,geo)

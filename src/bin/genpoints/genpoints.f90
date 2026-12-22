@@ -30,7 +30,7 @@ program ffdev_genpoints_program
     use ffdev_genpoints_control
     use ffdev_genpoints_dat
     use ffdev_geoopt_control
-    use ffdev_geoopt_dat, only: ExactConstraints
+    use ffdev_geoopt_dat, only: RstMode,RSTMODE_RESTRAINTS,RSTMODE_CONSTRAINTS
 
     implicit none
     character(len=MAX_PATH) :: ctrlname      ! input control file name
@@ -356,7 +356,7 @@ subroutine genpoints_optimize_points(tmpgeo,scanned)
         write(DEV_OUT,'(a)') '# ==============================================================================' 
 
         call genpoints_set_restraints(tmpgeo,i,scanned)
-        if( .not. ExactConstraints ) call ffdev_restraints_get_values(tmpgeo)
+        if( RstMode == RSTMODE_RESTRAINTS ) call ffdev_restraints_get_values(tmpgeo)
         call ffdev_geoopt_run(DEV_OUT,top,tmpgeo)
         if( tmpgeo%trg_crd_optfailed ) then
             write(DEV_OUT,'(a,i0)') 'Skipping failed optimization of point ',i
@@ -567,7 +567,7 @@ subroutine genpoints_perturb_point(tmpgeo,i,scanned,selected,converged)
         end do
         write(tmpgeo%title,'(a,i0,a,i0,a,a)') 'Point ',i,' perturbation ',order,' signs ',signs
         write(DEV_OUT,'(/,a)') trim(tmpgeo%title)
-        if( .not. ExactConstraints ) call ffdev_restraints_get_values(tmpgeo)
+        if( RstMode == RSTMODE_RESTRAINTS ) call ffdev_restraints_get_values(tmpgeo)
         call ffdev_geoopt_run(DEV_OUT,top,tmpgeo)
         if( tmpgeo%trg_crd_optfailed ) then
             write(DEV_OUT,'(a)') 'Skipping failed perturbation.'
@@ -660,7 +660,7 @@ subroutine genpoints_save_points(optgeo)
         optgeo%crd = Points(i)%crd
         optgeo%total_ene = Points(i)%energy
         ! The last attempted point may have failed or used different targets.
-        optgeo%exact_constraints = ExactConstraints .and. optgeo%nrst > 0
+        optgeo%exact_constraints = RstMode == RSTMODE_CONSTRAINTS .and. optgeo%nrst > 0
         if( optgeo%exact_constraints ) call genpoints_set_restraints(optgeo,i,scan_indices)
         call ffdev_restraints_get_values(optgeo)
         call ffdev_geometry_write_optpts(optgeo,DEV_TRAJ)

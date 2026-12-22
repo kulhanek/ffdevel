@@ -29,6 +29,25 @@ implicit none
 integer, parameter     :: MINIMIZATION_STEEPEST_DESCENT    = 0
 integer, parameter     :: MINIMIZATION_LBFGS               = 1
 
+character(len=16), parameter :: MINIMIZATION_NAMES(0:1) = &
+    [character(len=16) :: 'steepest-descent', 'l-bfgs']
+
+! ------------------------------------------------------------------------------
+! how to handle keeping collective variables
+integer, parameter     :: RSTMODE_RESTRAINTS    = 0
+integer, parameter     :: RSTMODE_CONSTRAINTS   = 1
+
+character(len=16), parameter :: RSTMODE_NAMES(0:1) = &
+    [character(len=16) :: 'restraints', 'constraints']
+
+! ------------------------------------------------------------------------------
+! how to handle constraints
+integer, parameter     :: CONSTRAINTS_AL    = 0
+integer, parameter     :: CONSTRAINTS_PC    = 1
+
+character(len=20), parameter :: CONSTRAINTS_NAMES(0:1) = &
+    [character(len=20) :: 'augmented-lagrangian', 'projected']
+
 ! === [files] ==================================================================
 character(len=MAX_PATH) :: OptTopName      ! input topology name
 character(len=MAX_PATH) :: OptCrdName      ! input coordinate name
@@ -37,24 +56,15 @@ character(len=MAX_PATH) :: OptTrajName       = 'traj.xyz'   ! trajectory name
 logical                 :: OptRstInPtsFormat = .false.      ! output result as pts
 
 ! === [minimization] ===========================================================
-! Augmented Lagrangian controls ordered by distance and angular CVs
-logical         :: ExactConstraints = .false.
-integer         :: ALMaxIter
-real(DEVDP)     :: ALTol(2),ALMu(2),ALMuMax(2),ALMuFactor,ALContract,ALRcond
-
-! Projected constraints. Distances precede angular CVs in the tolerance array.
-logical         :: ProjectedConstraints = .false.
-integer         :: ProjRestoreMaxIter,ProjRestoreMaxLS,ProjLSMaxIter
-real(DEVDP)     :: ProjTol(2),ProjRcond,ProjRestoreTol,ProjRestoreMaxStep,ProjRestoreArmijo
-real(DEVDP)     :: ProjMaxStep,ProjCorrRatio,ProjLSShrink,ProjArmijo,ProjSDScale,ProjCurvatureTol
-
 integer         :: OptimizationMethod
+integer         :: RstMode = RSTMODE_RESTRAINTS
+integer         :: CstMode = CONSTRAINTS_AL    ! used with RSTMODE_CONSTRAINTS
+
 integer         :: NOptSteps                ! max number of steps
 integer         :: OutSamples               ! how often write results
 integer         :: TrajSamples              ! how often write trajectory
-integer         :: DrvSteps                 ! slowly increase a force constant for restraints
+integer         :: DrvSteps                 ! slowly change RST values to target ones
 
-! maximum number of steps is nsteps - this is becuase of change of restraints etc
 real(DEVDP)     :: MaxRMSG
 real(DEVDP)     :: MaxG
 real(DEVDP)     :: MinEnergyChange          ! negative number - this test is switched off by default
@@ -70,6 +80,17 @@ logical         :: AdaptiveStep
 
 ! === [L-BFGS] =================================================================
 integer         :: NumberOfCorrections
+
+! === [al-constraints] =========================================================
+! Augmented Lagrangian controls ordered by distance and angular CVs
+integer         :: ALMaxIter
+real(DEVDP)     :: ALTol(2),ALMu(2),ALMuMax(2),ALMuFactor,ALContract,ALRcond
+
+! === [projected-constraints] ==================================================
+! Projected constraints. Distances precede angular CVs in the tolerance array.
+integer         :: ProjRestoreMaxIter,ProjRestoreMaxLS,ProjLSMaxIter
+real(DEVDP)     :: ProjTol(2),ProjRcond,ProjRestoreTol,ProjRestoreMaxStep,ProjRestoreArmijo
+real(DEVDP)     :: ProjMaxStep,ProjCorrRatio,ProjLSShrink,ProjArmijo,ProjSDScale,ProjCurvatureTol
 
 !-------------------------------------------------------------------------------
 type(XYZFILE_TYPE)  :: OptTrajFile

@@ -53,7 +53,7 @@ def run(points, threads, expected_failures=0, steps=None):
 
 for projected in (False, True):
     if projected:
-        control = control.replace("rstmode constraints", "rstmode constraints\nconstraint_algorithm projected")
+        control = control.replace("rstmode constraints", "rstmode constraints\ncstmode projected")
     single = run(point, 1)
     changed = point.replace("1.55", "1.56")
     pair = run(point+changed, 1)

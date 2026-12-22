@@ -28,10 +28,13 @@ ptsformat       on
 [minimize]
 method          l-bfgs
 rstmode         constraints
+cstmode         augmented-lagrangian
 steps           5000
 maxrmsg         0.001
 maxg            0.001
 drvsteps        0
+
+[al-constraints]
 al_maxiter      30
 al_disttol      1.0e-6
 al_angtol       1.0e-6
@@ -53,27 +56,33 @@ and optional driving schedule. This mode also supports steepest descent.
 Keep targets fixed (drvsteps 0) on points with constraints.
 Without RST entries the ordinary optimizer runs.
 Choose the exact solver with
-.B constraint_algorithm
+.B cstmode
 in [minimize]. The default,
-.B al,
+.B augmented-lagrangian,
 uses an augmented Lagrangian with a fresh Cartesian L-BFGS solve
 for each outer iteration and requires method l-bfgs.
 The alternative,
 .B projected,
 supports both methods below.
+Put solver controls in [al-constraints] or [projected-constraints].
+Omitting the selected section uses its defaults. Move existing al_ and
+proj_ options out of [minimize] without changing their names.
+The older selector constraint_algorithm accepts al or projected and
+cannot be combined with cstmode.
 .B minenergychange
 is ignored by both exact solvers.
 .SH PROJECTED CONSTRAINTS
 .nf
 [minimize]
 rstmode                 constraints
-constraint_algorithm    projected
+cstmode                 projected
 method                  l-bfgs
 steps                   5000
 maxrmsg                 0.001
 maxg                    0.001
 drvsteps                0
 
+[projected-constraints]
 proj_disttol            1.0e-6
 proj_angtol             1.0e-6
 proj_rcond              1.0e-8

@@ -30,7 +30,7 @@ def torsion(i, j, k, l):
 
 
 for projected in (False, True):
-    option = "constraint_algorithm projected\n" if projected else ""
+    option = "cstmode projected\n" if projected else ""
     label = "Projected" if projected else "AL"
     rank = "tolerance-scaled" if projected else "normalized constraint"
     with tempfile.TemporaryDirectory() as tmp:

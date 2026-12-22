@@ -95,7 +95,7 @@ program test_constraints
     g%rst(1)%ai = [1,2]
     g%rst(1)%cvtype = 'B'
     g%rst(1)%trg_value = 1.2d0
-    ExactConstraints = .true.
+    RstMode = RSTMODE_CONSTRAINTS
     ALMuMax = ALMu
     MaxG = 1.0d-8
     MaxRMSG = 1.0d-8
@@ -131,7 +131,7 @@ program test_constraints
         if( i == 1 ) e2 = g%total_ene
     end do
     if( abs((e2-e1)/0.002d0-20.0d0) > 1.0d-4 ) error stop 'target energy derivative'
-    ProjectedConstraints = .true.
+    CstMode = CONSTRAINTS_PC
     NOptSteps = 1
     do j=0,1
         OptimizationMethod = j
@@ -148,7 +148,7 @@ program test_constraints
     end do
     NOptSteps = 5000
     ! Compare a stiff restraint on the same minimum branch.
-    ExactConstraints = .false.
+    RstMode = RSTMODE_RESTRAINTS
     DIS_FC = 1.0d6
     call solve_bond()
     if( g%exact_constraints .or. abs(g%rst(1)%trg_value-norm2(g%crd(:,2)-g%crd(:,1))) > 3.0d-5 ) error stop 'stiff bond'
@@ -190,7 +190,7 @@ subroutine solve_bond(output)
     if( present(output) ) fout = output
     call ffdev_geoopt_run(fout,top,g)
     if( .not. g%trg_crd_optimized .or. g%rst(1)%trg_value /= target ) error stop 'attempt flags or target'
-    if( .not. ExactConstraints ) return
+    if( RstMode == RSTMODE_RESTRAINTS ) return
     if( g%rst_energy /= 0 .or. any(g%rst_grd /= 0) ) error stop 'stale restraints'
     physical = g%grd
     energy = g%total_ene

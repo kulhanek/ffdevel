@@ -39,8 +39,8 @@ program projected_benchmark
         g%rst%trg_value = targets
         NOptSteps = 20000
         OutSamples = 20000
-        ExactConstraints = i > 1
-        ProjectedConstraints = i > 2
+        RstMode = merge(RSTMODE_CONSTRAINTS,RSTMODE_RESTRAINTS,i > 1)
+        CstMode = merge(CONSTRAINTS_PC,CONSTRAINTS_AL,i > 2)
         OptimizationMethod = merge(MINIMIZATION_STEEPEST_DESCENT,MINIMIZATION_LBFGS,i == 3)
         if( i == 5 ) NOptSteps = 2
         if( i == 6 ) then
@@ -54,21 +54,21 @@ program projected_benchmark
         call system_clock(finish)
         if( NumberOfRuns /= 1 .or. NumberOfFailedRuns /= merge(1,0,g%trg_crd_optfailed) ) error stop 'counts'
         if( NumberOfGrdEvals > NOptSteps ) error stop 'MM budget'
-        if( g%exact_constraints .neqv. (ExactConstraints .and. .not. g%trg_crd_optfailed) ) error stop 'flags'
+        if( g%exact_constraints .neqv. (RstMode == RSTMODE_CONSTRAINTS .and. .not. g%trg_crd_optfailed) ) error stop 'flags'
         if( any(g%rst%trg_value /= targets) ) error stop 'target mutation'
-        if( ExactConstraints .and. (any(g%rst_grd /= 0) .or. g%rst_energy /= 0) ) error stop 'restraint state'
+        if( RstMode == RSTMODE_CONSTRAINTS .and. (any(g%rst_grd /= 0) .or. g%rst_energy /= 0) ) error stop 'restraint state'
         grad = reshape(g%grd,[n])
         energy = g%total_ene
         values = g%rst%value
         call ffdev_gradient_all(top,g)
         if( .not. all(ieee_is_finite(grad)) .or. .not. ieee_is_finite(energy) ) error stop 'nonfinite'
-        if( ExactConstraints ) then
+        if( RstMode == RSTMODE_CONSTRAINTS ) then
             if( abs(energy-g%total_ene) > 1.0d-10 .or. maxval(abs(grad-reshape(g%grd,[n]))) > 1.0d-10 ) &
                 error stop 'physical fields'
         end if
         call ffdev_constraints_eval(g,space%c,space%jac,reason)
         if( reason /= '' ) error stop 'CV'
-        if( ExactConstraints .and. maxval(abs(values-g%rst%value)) > 1.0d-10 ) error stop 'actual CV'
+        if( RstMode == RSTMODE_CONSTRAINTS .and. maxval(abs(values-g%rst%value)) > 1.0d-10 ) error stop 'actual CV'
         call ffdev_space_factor(space,reason)
         if( reason /= '' ) error stop 'SVD'
         grad = reshape(g%grd,[n])
