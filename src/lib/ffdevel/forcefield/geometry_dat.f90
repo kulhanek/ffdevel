@@ -22,6 +22,25 @@ use ffdev_sizes
 
 ! ------------------------------------------------------------------------------
 
+integer,parameter :: HC_BOND        = 1
+integer,parameter :: HC_ANGLE       = 2
+integer,parameter :: HC_DIH         = 3
+integer,parameter :: HC_IMPROPER    = 4
+integer,parameter :: HC_ELE14       = 5
+integer,parameter :: HC_REP14       = 6
+integer,parameter :: HC_DIS14       = 7
+integer,parameter :: HC_ELE         = 8
+integer,parameter :: HC_REP         = 9
+integer,parameter :: HC_DIS         = 10
+integer,parameter :: HC_SOLELE      = 11
+integer,parameter :: HC_SOLNP       = 12
+integer,parameter :: HC_COUNT = HC_SOLNP
+
+character(8),parameter :: HC_LABEL(HC_COUNT) = [character(8) :: &
+    'Bond','Angle','Dih','Improper','Ele14','Rep14','Dis14','Ele','Rep','Dis','SolEle','SolNP']
+
+! ------------------------------------------------------------------------------
+
 type RESTRAINT
     real(DEVDP)                 :: trg_value
     real(DEVDP)                 :: value
@@ -63,6 +82,7 @@ type GEOMETRY
     real(DEVDP),pointer     :: hess(:,:,:,:)    ! hessian (3,natoms,3,natoms) or normal modes
     real(DEVDP),pointer     :: nmodes(:,:,:,:)  ! normal modes (3,natoms,3,natoms)
     real(DEVDP),pointer     :: freq(:)          ! frequencies of normal vibrations (3*natoms)
+    real(DEVDP),allocatable :: ihess_parts(:,:) ! only during one point summary
     real(DEVDP),pointer     :: ihess_bonds(:)   ! hessian in internal coordinates - bonds
     real(DEVDP),pointer     :: ihess_angles(:)  ! hessian in internal coordinates - angles
 

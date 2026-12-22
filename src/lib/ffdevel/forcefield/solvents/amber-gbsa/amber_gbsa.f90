@@ -932,13 +932,14 @@ end subroutine ffdev_amber_gbsa_calc_gradient
 ! Subroutine: ffdev_amber_gbsa_calc_hessian
 !===============================================================================
 
-subroutine ffdev_amber_gbsa_calc_hessian(mysol,top,geo)
+subroutine ffdev_amber_gbsa_calc_hessian(mysol,top,geo,parts)
 
     use ffdev_topology_dat
     use ffdev_geometry_dat
     use ffdev_utils
 
     implicit none
+    real(DEVDP),optional :: parts(:,:,:,:,:)
     class(AMBERGBSAType)    :: mysol
     type(TOPOLOGY)          :: top
     type(GEOMETRY)          :: geo
@@ -946,6 +947,7 @@ subroutine ffdev_amber_gbsa_calc_hessian(mysol,top,geo)
     integer                :: seed_atom, component
     ! --------------------------------------------------------------------------
 
+    if( present(parts) ) parts(:,:,:,:,HC_SOLELE) = geo%hess
     select case(mysol%igb)
         case(5)
             call evaluate_igb5(mysol,top,geo,.true.)
@@ -959,7 +961,9 @@ subroutine ffdev_amber_gbsa_calc_hessian(mysol,top,geo)
         case default
             call ffdev_utils_exit(DEV_ERR,1,'igb not implemented in ffdev_amber_gbsa_calc_hessian')
     end select
+    if( present(parts) ) parts(:,:,:,:,HC_SOLELE) = geo%hess - parts(:,:,:,:,HC_SOLELE)
 
+    if( present(parts) ) parts(:,:,:,:,HC_SOLNP) = geo%hess
     select case(mysol%gbsa)
         case(0)
             ! nothing to be here
@@ -968,6 +972,7 @@ subroutine ffdev_amber_gbsa_calc_hessian(mysol,top,geo)
         case default
             call ffdev_utils_exit(DEV_ERR,1,'gbsa not implemented in ffdev_amber_gbsa_calc_hessian')
     end select
+    if( present(parts) ) parts(:,:,:,:,HC_SOLNP) = geo%hess - parts(:,:,:,:,HC_SOLNP)
 
 end subroutine ffdev_amber_gbsa_calc_hessian
 

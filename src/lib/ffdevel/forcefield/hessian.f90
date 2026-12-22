@@ -27,7 +27,7 @@ contains
 ! subroutine ffdev_hessian_all
 ! ==============================================================================
 
-subroutine ffdev_hessian_all(top,geo,skipnb)
+subroutine ffdev_hessian_all(top,geo,skipnb,parts)
 
     use ffdev_topology
     use ffdev_geometry
@@ -41,6 +41,7 @@ subroutine ffdev_hessian_all(top,geo,skipnb)
     type(TOPOLOGY)      :: top
     type(GEOMETRY)      :: geo
     logical,optional    :: skipnb
+    real(DEVDP),allocatable,optional,intent(out) :: parts(:,:,:,:,:)
     ! -------------------------------------------
     logical             :: calcnb
     ! --------------------------------------------------------------------------
@@ -77,11 +78,23 @@ subroutine ffdev_hessian_all(top,geo,skipnb)
     ! reset hessian
     geo%hess(:,:,:,:) = 0.0d0
 
+    if( present(parts) ) then
+        allocate(parts(3,top%natoms,3,top%natoms,HC_COUNT))
+        parts = 0.0d0
+    end if
+
     ! bonded terms
     call ffdev_hessian_bonds(top,geo)
+    if( present(parts) ) parts(:,:,:,:,HC_BOND) = geo%hess
+    if( present(parts) ) parts(:,:,:,:,HC_ANGLE) = geo%hess
     call ffdev_hessian_angles(top,geo)
+    if( present(parts) ) parts(:,:,:,:,HC_ANGLE) = geo%hess - parts(:,:,:,:,HC_ANGLE)
+    if( present(parts) ) parts(:,:,:,:,HC_DIH) = geo%hess
     call ffdev_hessian_dihedrals(top,geo)
+    if( present(parts) ) parts(:,:,:,:,HC_DIH) = geo%hess - parts(:,:,:,:,HC_DIH)
+    if( present(parts) ) parts(:,:,:,:,HC_IMPROPER) = geo%hess
     call ffdev_hessian_impropers(top,geo)
+    if( present(parts) ) parts(:,:,:,:,HC_IMPROPER) = geo%hess - parts(:,:,:,:,HC_IMPROPER)
 
     if( calcnb ) then
         if( top%nb_params_update ) then
@@ -92,14 +105,14 @@ subroutine ffdev_hessian_all(top,geo,skipnb)
         ! non-bonded terms
         select case(nb_mode)
             case(NB_VDW_LJ)
-                call ffdev_hessian_nb_lj(top,geo)
+                call ffdev_hessian_nb_lj(top,geo,parts)
             case default
                 call ffdev_utils_exit(DEV_ERR,1,'Unsupported vdW mode in ffdev_hessian_all!')
         end select
     end if
 
     if( top%solvent_id > 0 ) then
-        call SolventList(top%solvent_id)%Solvent%calc_solvene_hessian(top,geo)
+        call SolventList(top%solvent_id)%Solvent%calc_solvene_hessian(top,geo,parts)
     end if
 
     geo%total_ene = geo%bond_ene + geo%angle_ene + geo%dih_ene + geo%impropr_ene &

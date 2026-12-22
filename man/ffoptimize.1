@@ -1,0 +1,67 @@
+.TH FFOPTIMIZE 1 "" "FFDevel" "User Commands"
+.SH NAME
+ffoptimize \- evaluate and optimize force-field parameters
+.SH SYNOPSIS
+.B ffoptimize
+.RI [ targets ]
+.I control
+.SH DESCRIPTION
+.B ffoptimize
+evaluates force-field parameters against target data and runs the
+optimization steps specified in the control file.
+.SH INTERNAL HESSIAN SUMMARY
+In the {FFERROR} group, each [ihess] section controls one realm.
+For example, to inspect the curvature of fitted angles, use
+.PP
+.nf
+{FFERROR}
+[ihess]
+enabled         on
+summary         on
+onlyffopt       on
+realm           angle_k
+decomposition   on
+.fi
+.PP
+Use a separate section with
+.B realm bond_k
+for bonds.
+.B decomposition
+defaults to off. When enabled with
+.BR "summary on" ,
+it adds a table after the ordinary per-point statistics.
+.B onlyffopt
+filters the rows in both tables.
+It leaves the projection basis unchanged.
+The diagnostic does not contribute to the fitting error.
+.PP
+Each signed analytical Cartesian Hessian is projected at the current MM
+geometry using the same Wilson matrix pseudoinverse for all components.
+The matrix includes all bonds, angles and proper dihedrals.
+Units are kcal mol^-1 A^-2 for bonds and kcal mol^-1 rad^-2 for angles.
+.TP
+.B Hii(QM), Hii(MM)
+Target and model projected diagonal elements from the ordinary table.
+.TP
+.B K(FF)
+Topology force constant in the convention E = K (q \- q0)^2 / 2.
+It is informational and can differ from the projected curvature.
+.TP
+.B Bond, Angle, Dih, Improper
+Bond stretching, angle bending, proper and improper torsions.
+Each includes the full Cartesian second derivative, even when the
+individual energy gradient is nonzero.
+.TP
+.B Ele14, Rep14, Dis14, Ele, Rep, Dis
+Electrostatics, Lennard-Jones repulsion and attraction for scaled 1\-4
+pairs and ordinary pairs, respectively. Attraction includes its energy
+sign. Any projected contribution can be negative.
+.TP
+.B SolEle, SolNP
+Electrostatic and nonpolar solvation contributions. Both vanish in vacuum.
+.TP
+.B Sum, Diff
+Sum of unrounded contributions and its difference from Hii(MM).
+Diff checks additivity and should be close to zero even for a poor fit.
+.SH SEE ALSO
+.BR ffhessian (1)

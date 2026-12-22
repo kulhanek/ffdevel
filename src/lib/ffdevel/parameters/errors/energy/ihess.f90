@@ -25,6 +25,7 @@ use ffdev_errors_dat
 
 type, extends(ErrorFceType) :: TypeEFTIHess
 
+    logical         :: Decomposition
     integer         :: Realm                ! BOND_K or ANGLE_K
 
     contains
@@ -53,6 +54,7 @@ subroutine ffdev_err_ihess_init(err_item)
 
     call err_item%ErrorFceType%init_errfce()
 
+    err_item%Decomposition    = .false.
     err_item%Realm            = REALM_BOND_K
 
 end subroutine ffdev_err_ihess_init
@@ -87,6 +89,14 @@ subroutine ffdev_err_ihess_ctrl(err_item,fin)
 
     err_item%Realm = ffdev_parameters_get_realmid(realm)
 
+    if( prmfile_get_logical_by_key(fin,'decomposition',err_item%Decomposition) ) then
+        write(DEV_OUT,170) prmfile_onoff(err_item%Decomposition)
+    else
+        write(DEV_OUT,175) prmfile_onoff(err_item%Decomposition)
+    end if
+
+170  format ('Hii decomposition (decomposition)      = ',a12)
+175  format ('Hii decomposition (decomposition)      = ',a12,'                  (default)')
 160  format ('Realm (realm)                          = ',a12)
 165  format ('Realm (realm)                          = ',a12,'                  (default)')
 
@@ -243,11 +253,17 @@ subroutine ffdev_err_ihess_summary(err_item,top,geo,printsum)
         case(REALM_BOND_K)
             if( printsum .and. top%nbonds > 0 ) then
                 call ffdev_hessian_print_trg_ihess_bonds(top,geo,err_item%OnlyFFOpt)
+                if( err_item%Decomposition ) then
+                    call ffdev_hessian_print_parts(top,geo,err_item%OnlyFFOpt,.false.)
+                end if
             end if
             printsum = top%nbonds > 0
         case(REALM_ANGLE_K)
             if( printsum .and. top%nangles > 0 ) then
                 call ffdev_hessian_print_trg_ihess_angles(top,geo,err_item%OnlyFFOpt)
+                if( err_item%Decomposition ) then
+                    call ffdev_hessian_print_parts(top,geo,err_item%OnlyFFOpt,.true.)
+                end if
             end if
             printsum = top%nangles > 0
         case default

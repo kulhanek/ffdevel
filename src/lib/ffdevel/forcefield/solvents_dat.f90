@@ -144,16 +144,21 @@ end subroutine calc_solvene_gradient
 ! Subroutine: calc_solvene_hessian
 !===============================================================================
 
-subroutine calc_solvene_hessian(mysol,top,geo)
+subroutine calc_solvene_hessian(mysol,top,geo,parts)
 
     use ffdev_topology_dat
     use ffdev_geometry_dat
 
+    use ffdev_utils
+
     implicit none
+    real(DEVDP),optional :: parts(:,:,:,:,:)
     class(SolventType)  :: mysol
     type(TOPOLOGY)      :: top
     type(GEOMETRY)      :: geo
     ! --------------------------------------------------------------------------
+
+    if( present(parts) ) call ffdev_utils_exit(DEV_ERR,1,'Solvent Hessian decomposition unavailable!')
 
     ! disable unused variable warning
     ignored_arg__ = same_type_as(mysol,mysol)

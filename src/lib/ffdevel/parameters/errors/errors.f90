@@ -508,6 +508,8 @@ subroutine ffdev_errors_summary(logmode)
                     printsum = .true.
                     call ErrorFceList(k)%ErrFce%print_pts_summary_errfce(sets(i)%top,sets(i)%geo(j),printsum)
                 end do
+                ! Both ihess realms share the diagonals only for this point.
+                if( allocated(sets(i)%geo(j)%ihess_parts) ) deallocate(sets(i)%geo(j)%ihess_parts)
             end do
         end do
     end if

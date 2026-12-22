@@ -526,6 +526,125 @@ subroutine ffdev_hessian_calc_ihess(top,geo)
 end subroutine ffdev_hessian_calc_ihess
 
 ! ==============================================================================
+! subroutine ffdev_hessian_project_parts
+! ==============================================================================
+
+subroutine ffdev_hessian_project_parts(top,geo)
+
+    use ffdev_geometry
+    use ffdev_topology
+    use ffdev_hessian
+    use ffdev_jacobian
+
+    implicit none
+    type(TOPOLOGY)          :: top
+    type(GEOMETRY)          :: geo
+    ! -------------------------------------------
+    type(GEOMETRY)          :: work
+    integer                 :: m,n,i,c
+    real(DEVDP),allocatable :: parts(:,:,:,:,:),jac(:,:),ijac(:,:),ihess(:,:)
+    ! --------------------------------------------------------------------------
+
+    ! The driver resets energies, restraints and derivatives. Own all scratch arrays.
+    call ffdev_geometry_init(work)
+    work%natoms = top%natoms
+    allocate(work%crd(3,top%natoms),work%grd(3,top%natoms))
+    work%crd = geo%crd
+    call ffdev_hessian_allocate(work)
+    call ffdev_hessian_all(top,work,parts=parts)
+    call ffdev_geometry_destroy(work)
+
+    m = 3*top%natoms
+    n = top%nbonds + top%nangles + top%ndihedrals
+    allocate(jac(m,n),ijac(n,m),ihess(n,n))
+    allocate(geo%ihess_parts(top%nbonds+top%nangles,HC_COUNT))
+    jac = 0.0d0
+    ijac = 0.0d0
+    call ffdev_jacobian_calc_all(top,geo%crd,jac)
+    call ffdev_jacobian_inverse(jac,ijac)
+    do c=1,HC_COUNT
+        ihess = 0.0d0
+        call ffdev_jacobian_get_ihess(ijac,parts(:,:,:,:,c),ihess)
+        do i=1,top%nbonds+top%nangles
+            geo%ihess_parts(i,c) = ihess(i,i)
+        end do
+    end do
+
+end subroutine ffdev_hessian_project_parts
+
+! ==============================================================================
+! subroutine ffdev_hessian_print_parts
+! ==============================================================================
+
+subroutine ffdev_hessian_print_parts(top,geo,onlyffopt,angles)
+
+    use ffdev_topology
+
+    implicit none
+    type(TOPOLOGY)  :: top
+    type(GEOMETRY)  :: geo
+    logical         :: onlyffopt,angles
+    ! -------------------------------------------
+    integer         :: i,j,t,row,atoms(3),nids,nrows
+    real(DEVDP)     :: target,model,k,total
+    integer,parameter :: ncols = HC_COUNT + 5
+    ! --------------------------------------------------------------------------
+
+    if( .not. allocated(geo%ihess_parts) ) call ffdev_hessian_project_parts(top,geo)
+
+    if( angles ) then
+        write(DEV_OUT,'(/,a)') '# Angle Hii decomposition'
+        nids = 3
+        nrows = top%nangles
+    else
+        write(DEV_OUT,'(/,a)') '# Bond Hii decomposition'
+        nids = 2
+        nrows = top%nbonds
+    end if
+    write(DEV_OUT,'(4a)') '# ---------------------------',repeat(' = -----------------------------',nids-1), &
+                           ' ',repeat('-',10*ncols-1)
+    write(DEV_OUT,'(2a)',advance='no') '# Indx Name Type  RIdx  RName',repeat('    Indx  Name Type  RIdx  RName',nids-1)
+    write(DEV_OUT,'(*(1x,a9))') 'Hii(QM)','Hii(MM)','K(FF)',(trim(HC_LABEL(j)),j=1,HC_COUNT),'Sum','Diff'
+    write(DEV_OUT,'(3a)') '# ---- ---- ---- ------ -----',repeat(' = ------ ---- ---- ------ -----',nids-1), &
+                           repeat(' ---------',ncols)
+
+    do i=1,nrows
+        if( angles ) then
+            t = top%angles(i)%at
+            if( onlyffopt .and. .not. top%angle_types(t)%ffoptactive ) cycle
+            atoms = [top%angles(i)%ai,top%angles(i)%aj,top%angles(i)%ak]
+            row = top%nbonds + i
+            target = geo%trg_ihess_angles(i)
+            model = geo%ihess_angles(i)
+            k = top%angle_types(t)%k
+        else
+            t = top%bonds(i)%bt
+            if( onlyffopt .and. .not. top%bond_types(t)%ffoptactive ) cycle
+            atoms(1:2) = [top%bonds(i)%ai,top%bonds(i)%aj]
+            row = i
+            target = geo%trg_ihess_bonds(i)
+            model = geo%ihess_bonds(i)
+            k = top%bond_types(t)%k
+        end if
+
+        do j=1,nids
+            associate(atom => top%atoms(atoms(j)))
+                if( j > 1 ) write(DEV_OUT,'(a)',advance='no') '   '
+                write(DEV_OUT,'(i6,1x,a4,1x,a4,1x,i6,1x,a5)',advance='no') atoms(j),atom%name, &
+                    top%atom_types(atom%typeid)%name,atom%residx,atom%resname
+            end associate
+        end do
+        total = sum(geo%ihess_parts(row,:))
+        write(DEV_OUT,'(*(:,1x,f9.2))',advance='no') target,model,k,geo%ihess_parts(row,:),total
+        write(DEV_OUT,'(1x,es9.2)') total-model
+        if( abs(total-model) > 1.0d-8*(1.0d0+sum(abs(geo%ihess_parts(row,:)))) ) then
+            write(DEV_OUT,'(a,i0)') '# WARNING: Hii decomposition mismatch at internal coordinate ',row
+        end if
+    end do
+
+end subroutine ffdev_hessian_print_parts
+
+! ==============================================================================
 ! subroutine ffdev_hessian_print_trg_ihess_bonds
 ! ==============================================================================
 
@@ -598,7 +717,7 @@ subroutine ffdev_hessian_print_trg_ihess_bonds(top,geo,onlyffopt)
 110 format('# --------------------------- = ----------------------------- -------------------------------')
 120 format('# Indx Name Type  RIdx  RName    Indx  Name Type  RIdx  RName   Hii(QM)   Hii(MM) Diff(MM-QM)')
 130 format('# ---- ---- ---- ------ ----- = ------ ---- ---- ------ ----- --------- --------- -----------')
-140 format(I6,1X,A4,1X,A4,1X,I6,1X,A5,3X,I6,1X,A4,1X,A4,1X,I6,1X,A5,1X,F9.4,1X,F9.4,1X,F11.4)
+140 format(I6,1X,A4,1X,A4,1X,I6,1X,A5,3X,I6,1X,A4,1X,A4,1X,I6,1X,A5,1X,F9.4,1X,F9.2,1X,F11.2)
 150 format('# Minimum unsigned difference (SUD)  = ',F9.4)
 160 format('# Largest unsigned difference (MUD)  = ',F9.4)
 170 format('# Average unsigned difference (AD)   = ',F9.4)

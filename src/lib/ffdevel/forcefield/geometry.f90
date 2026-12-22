@@ -84,6 +84,7 @@ subroutine ffdev_geometry_init(geo)
     geo%nmodes      => null()
     geo%freq        => null()
 
+    if( allocated(geo%ihess_parts) ) deallocate(geo%ihess_parts)
     geo%ihess_bonds     => null()
     geo%ihess_angles    => null()
 
