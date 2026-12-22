@@ -131,6 +131,22 @@ program test_constraints
         if( i == 1 ) e2 = g%total_ene
     end do
     if( abs((e2-e1)/0.002d0-20.0d0) > 1.0d-4 ) error stop 'target energy derivative'
+    ProjectedConstraints = .true.
+    NOptSteps = 1
+    do j=0,1
+        OptimizationMethod = j
+        do i=-1,1
+            g%rst(1)%trg_value = 1.2d0+i*0.001d0
+            call solve_bond()
+            if( .not. g%exact_constraints .or. abs(g%rst(1)%value-g%rst(1)%trg_value) > 1d-12 ) error stop 'restored bond'
+            if( i == -1 ) e1 = g%total_ene
+            if( i == 1 ) e2 = g%total_ene
+        end do
+        if( abs((e2-e1)/0.002d0-20.0d0) > 1d-8 ) error stop 'projected target derivative'
+        call ffdev_sia_geometry_response(sia,top,g,response,info)
+        if( info /= SIA_EXACT_CONSTRAINTS .or. allocated(response) ) error stop 'projected SIA leakage'
+    end do
+    NOptSteps = 5000
     ! Compare a stiff restraint on the same minimum branch.
     ExactConstraints = .false.
     DIS_FC = 1.0d6

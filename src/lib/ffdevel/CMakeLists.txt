@@ -12,6 +12,7 @@ SET(FFDEVEL_SRC
         timers.F90
         parallel_dat.f90
         parallel.f90
+        control_utils.f90
 
         forcefield/solvents_dat.f90
         forcefield/solvents_control.f90
@@ -77,6 +78,9 @@ SET(FFDEVEL_SRC
 
         optimizers/geoopt_dat.f90
         optimizers/geoopt_control.f90
+        optimizers/constraints.f90
+        optimizers/constraint_space.f90
+        optimizers/geoopt_projected.f90
         optimizers/geoopt_al.f90
         optimizers/geoopt.f90
 

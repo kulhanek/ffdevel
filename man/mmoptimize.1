@@ -50,12 +50,93 @@ Default. Apply harmonic restraints with the existing force constants
 and optional driving schedule. This mode also supports steepest descent.
 .TP
 .B rstmode constraints
-Use an augmented Lagrangian (AL) with a fresh Cartesian L-BFGS solve
-for each outer iteration. Requires method l-bfgs and drvsteps 0 for
-points with constraints. Without RST entries the ordinary optimizer runs.
+Keep targets fixed (drvsteps 0) on points with constraints.
+Without RST entries the ordinary optimizer runs.
+Choose the exact solver with
+.B constraint_algorithm
+in [minimize]. The default,
+.B al,
+uses an augmented Lagrangian with a fresh Cartesian L-BFGS solve
+for each outer iteration and requires method l-bfgs.
+The alternative,
+.B projected,
+supports both methods below.
 .B minenergychange
-is ignored during AL solves.
-.SH CONSTRAINT CONTROLS
+is ignored by both exact solvers.
+.SH PROJECTED CONSTRAINTS
+.nf
+[minimize]
+rstmode                 constraints
+constraint_algorithm    projected
+method                  l-bfgs
+steps                   5000
+maxrmsg                 0.001
+maxg                    0.001
+drvsteps                0
+
+proj_disttol            1.0e-6
+proj_angtol             1.0e-6
+proj_rcond              1.0e-8
+proj_restore_tol        0.1
+proj_restore_maxiter    50
+proj_restore_maxls      20
+proj_restore_maxstep    0.10
+proj_restore_armijo     1.0e-4
+proj_maxstep            0.20
+proj_corr_ratio         0.5
+proj_ls_maxiter         30
+proj_ls_shrink          0.5
+proj_armijo             1.0e-4
+proj_sd_scale           0.01
+proj_curvature_tol      1.0e-8
+.fi
+.PP
+The numerical values above are defaults.
+.B l-bfgs
+transports both secant vectors by projection onto each new tangent space.
+It uses numofcorrections in [l-bfgs] (default 50).
+Pairs must retain positive curvature with cosine above proj_curvature_tol.
+A failed direction or search clears history and retries once using projected
+steepest descent. There is no automatic switch to AL.
+.B steepest-descent
+uses only the negative tangent gradient, initially scaled by proj_sd_scale
+in square angstroms per kcal/mol. Its scale can recover by up to 20 percent
+from the previous accepted step, up to the initial value.
+.PP
+Every distance must satisfy proj_disttol in angstroms and every angle or
+wrapped torsion must satisfy proj_angtol in radians. ETA is the largest
+absolute deviation divided by its tolerance. The thin SVD uses Jacobian
+columns divided by these same tolerances and the relative cutoff proj_rcond
+with a machine precision floor. All original residuals count even at reduced
+rank. RMSPROJ over 3N components and MAXPROJ (largest absolute component)
+must also meet maxrmsg and maxg in kcal/mol/angstrom. These first-order
+checks do not prove a local minimum.
+.PP
+Initial and trial restoration minimize the squared scaled residual norm
+using capped least-norm corrections. proj_restore_tol bounds ETA during
+restoration. The solver tightens this bound toward 1e-5 where coordinate
+precision permits, to reduce energy noise. proj_restore_maxiter limits
+corrections and proj_restore_maxls limits merit trials per correction.
+proj_restore_armijo controls sufficient merit decrease.
+Initial restoration can raise physical energy. At an antipodal torsion
+it tries the negative endpoint first, then the opposite sign if needed.
+Large changes or singular geometries can defeat local restoration.
+.PP
+proj_restore_maxstep and proj_maxstep limit each atom's displacement in
+angstroms for a correction and a search step respectively. A trial must
+preserve rank and its net correction norm cannot exceed proj_corr_ratio
+times the tangent step norm apart from roundoff. proj_armijo controls
+physical energy decrease. proj_ls_shrink reduces the step for each retry,
+with proj_ls_maxiter trials per direction. All controls must be positive
+and finite. Relative cutoffs, Armijo constants, shrink, correction ratio
+and restoration tolerance must be below one.
+.PP
+Each physical gradient call costs one step, including the feasible start,
+rejected MM trials and any failure refresh. Restoration uses only CVs
+and their derivatives. REST counts corrections for the accepted trial,
+LS counts attempted trials, and MEM counts retained pairs.
+outsamples and trajsamples refer to accepted steps starting at zero.
+.SH AUGMENTED LAGRANGIAN CONTROLS
 The example shows the default numerical controls. The penalty settings
 are initial engineering choices and may need tuning for a given system.
 .TP
@@ -114,10 +195,10 @@ in kcal/mol/angstrom or kcal/mol/radian. For an independent constraint,
 the relaxed energy derivative with respect to the target is minus lambda.
 .PP
 .B outsamples
-controls the evaluation interval between completed outer solve reports.
+in AL mode controls the evaluation interval between completed outer solve reports.
 The first and last successful solves are always shown.
 .B trajsamples
-samples Cartesian trials. The final gradient requested by
+samples Cartesian trials in AL mode. The final gradient requested by
 .B printfinalgrad
 is the physical MM gradient, which can be nonzero at convergence.
 .PP
@@ -140,7 +221,7 @@ Geometry-response SIA excludes exact-constrained results and reports
 the exclusions. The marker applies to successful optimizations in memory.
 A reloaded PTS point has no optimization history.
 Physical energy, gradient, Hessian, IHess and fixed-geometry sensitivities
-contain no AL terms.
+remain physical in both exact modes.
 .SH SEE ALSO
 .BR ffoptimize (1),
 .BR ffhessian (1)

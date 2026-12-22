@@ -31,6 +31,12 @@ def run(rows, controls=exact, fail=None, coords=xyz, solvent=False):
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         log = res.stdout
         out = work / "out.pts"
+        if "trajsamples 1" in (controls or ""):
+            frames = (work / "traj.xyz").read_text().splitlines()
+            assert len(frames) == 10*(int(re.search(r"initial corrections = (\d+)", log).group(1))+1)
+            for i in range(0, len(frames), 10):
+                coords = [list(map(float, s.split()[1:])) for s in frames[i+2:i+10]]
+                assert abs(math.dist(coords[0], coords[4])-1.55) < 3e-6
         if fail:
             assert res.returncode and fail in log and not out.exists(), log[-1400:]
             assert "# AL converged" not in log and "SIGFPE" not in log
@@ -38,8 +44,10 @@ def run(rows, controls=exact, fail=None, coords=xyz, solvent=False):
         assert res.returncode == 0, log[-1400:]
         pts = out.read_text()
         if rows and controls and exact in controls:
-            assert "# AL converged" in log
-            eta, rms, peak = map(float, re.search(r"MAXKKT = (.*)", log).group(1).split())
+            projected = "constraint_algorithm projected" in controls
+            assert ("# Projected converged" if projected else "# AL converged") in log
+            key = "MAXPROJ" if projected else "MAXKKT"
+            eta, rms, peak = map(float, re.search(key+r" = (.*)", log).group(1).split())
             assert eta <= 1 and rms <= 0.001 and peak <= 0.001
             saved = pts.split("RST\n")[1].splitlines()[1:]
             assert len(saved) == len(rows)
@@ -49,7 +57,7 @@ def run(rows, controls=exact, fail=None, coords=xyz, solvent=False):
                 assert kind == original[0] and atoms == original[2:]
                 assert abs(float(target)-float(original[1])) < 1e-12
         else:
-            assert "# AL " not in log and "Augmented Lagrangian" not in log
+            assert "# Projected " not in log and "# AL " not in log and "Augmented Lagrangian" not in log
         return log, pts
 
 
@@ -84,6 +92,10 @@ with tempfile.TemporaryDirectory() as tmp:
     last = unit.split("# CV TYPE")[1].splitlines()[1].split()
     assert abs(float(last[-1])+20) < 2e-6
     print("Diatomic lambda", last[-1])
+    subprocess.run(["gfortran", "-fopenmp", "-fcheck=all", "-I", root / "src/lib/ffdevel",
+                    Path(__file__).with_name("projected.f90"), "-L", root / "lib",
+                    f"-Wl,-rpath,{root}/lib", "-lffdevel", "-o", exe], check=True)
+    subprocess.run([exe], check=True)
 
 assert run([], None)[1] == run([])[1]
 assert run([], "method steepest-descent\nsteps 1\n")[1] == run([], exact+"method steepest-descent\nsteps 1\n")[1]
@@ -112,3 +124,35 @@ for option, failure in [("method steepest-descent", "require method"), ("drvstep
                         ("al_mu_factor 1", "exceed"), ("al_contract 1", "below"), ("al_rcond 0", "positive")]:
     run(mixed, exact+option+"\n", failure)
 benchmark()
+
+projected = exact+"constraint_algorithm projected\n"
+for method in ("l-bfgs", "steepest-descent"):
+    controls = f"method {method}\nsteps 10000\n"
+    assert run([], controls)[1] == run([], projected+controls)[1]
+    log, pts = run(mixed, projected+controls+"minenergychange 1e5\noutsamples 1\ntrajsamples 1\n")
+    rows = [s.split() for s in log.split("# STEP EVALS")[1].split("# Final physical")[0].splitlines()[1:]]
+    assert len(rows) == int(rows[-1][0])+1
+    assert all(float(a[2]) >= float(b[2]) for a, b in zip(rows, rows[1:]))
+    assert all(int(r[7]) == 3 and float(r[-1]) <= 0.1 for r in rows)
+    assert (int(rows[-1][-2]) > 0) == (method == "l-bfgs")
+    budget = int(rows[-1][1])
+    print("Projected", method, budget, "evaluations")
+    assert run(mixed, projected+f"method {method}\nsteps {budget}\n")[1] == pts
+    run(mixed, projected+f"method {method}\nsteps {budget-1}\n", "budget exhausted")
+for row in [mixed[0], "A 120 1 5 6", mixed[2], "D 179 1 5 7 8", "D 60 1 5 7 8", "D 0 1 5 7 8"]:
+    run([row], projected)
+run(mixed, projected, solvent=True)
+log, _ = run([mixed[0], "B 1.55 5 1"], projected)
+assert "Final tolerance-scaled rank = 1 / 2" in log and "Nonunique" in log
+run([mixed[2], "D 181 1 5 7 8"], projected)
+run([mixed[0], "B 1.54 1 5"], projected, "Conflicting duplicate")
+for option, why in [("drvsteps 1", "drvsteps=0"), ("proj_rcond 1", "below one"),
+                    ("proj_restore_maxiter 1", "Restoration iteration limit"),
+                    ("proj_ls_maxiter 1", "Line search exhausted"),
+                    ("proj_sd_scale 1e-18", "below coordinate precision"),
+                    ("proj_disttol 0", "positive"), ("proj_restore_maxls 0", "positive"),
+                    ("proj_angtol NaN", "finite"), ("proj_corr_ratio 2", "below one")]:
+    run(mixed, projected+option+"\n", why)
+log = run(mixed, projected+"proj_rcond 0.66\n", "Constraint rank changed")
+assert int(re.search(r"history resets = \d+ (\d+)", log).group(1)) > 0
+run(mixed, exact+"constraint_algorithm unknown\n", "Expected constraint_algorithm")

@@ -140,4 +140,14 @@ integer,parameter       :: DEV_VERBOSITY_FULL    = 2
 
 !===============================================================================
 
+! conditions
+integer,parameter       :: CND_GT         = 1
+integer,parameter       :: CND_GE         = 2
+integer,parameter       :: CND_LT         = 3
+integer,parameter       :: CND_LE         = 4
+integer,parameter       :: CND_EQ         = 5
+integer,parameter       :: CND_NE         = 6
+
+!===============================================================================
+
 end module ffdev_constants

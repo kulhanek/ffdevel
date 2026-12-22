@@ -42,6 +42,12 @@ logical         :: ExactConstraints = .false.
 integer         :: ALMaxIter
 real(DEVDP)     :: ALTol(2),ALMu(2),ALMuMax(2),ALMuFactor,ALContract,ALRcond
 
+! Projected constraints. Distances precede angular CVs in the tolerance array.
+logical         :: ProjectedConstraints = .false.
+integer         :: ProjRestoreMaxIter,ProjRestoreMaxLS,ProjLSMaxIter
+real(DEVDP)     :: ProjTol(2),ProjRcond,ProjRestoreTol,ProjRestoreMaxStep,ProjRestoreArmijo
+real(DEVDP)     :: ProjMaxStep,ProjCorrRatio,ProjLSShrink,ProjArmijo,ProjSDScale,ProjCurvatureTol
+
 integer         :: OptimizationMethod
 integer         :: NOptSteps                ! max number of steps
 integer         :: OutSamples               ! how often write results

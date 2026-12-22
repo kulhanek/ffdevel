@@ -171,7 +171,21 @@ subroutine ffdev_geoopt_ctrl_minimize(fin)
         write(DEV_OUT,95) DrvSteps
     end if
 
-    if( ExactConstraints ) call read_al_controls(fin)
+    if( prmfile_get_string_by_key(fin,'constraint_algorithm',string) ) then
+        if( .not. ExactConstraints ) call ffdev_utils_exit(DEV_ERR,1,'constraint_algorithm requires rstmode constraints!')
+        select case(string)
+            case('al')
+                ProjectedConstraints = .false.
+            case('projected')
+                ProjectedConstraints = .true.
+            case default
+                call ffdev_utils_exit(DEV_ERR,1,'Expected constraint_algorithm al or projected!')
+        end select
+        write(DEV_OUT,'(a,a16)') 'Solver (constraint_algorithm)          = ',trim(string)
+    else if( ExactConstraints ) then
+        write(DEV_OUT,'(a,a16,a)') 'Solver (constraint_algorithm)          = ','al','              (default)'
+    end if
+    if( ExactConstraints ) call read_constraint_controls(fin)
     if( DrvSteps .gt. NOptSteps ) then
         if( ExactConstraints ) call ffdev_utils_exit(DEV_ERR,1,'drvsteps exceeds steps. Set drvsteps=0 for constraints!')
         call ffdev_utils_exit(DEV_ERR,1,'drvsteps has to be smaller than or equal to steps!')
@@ -205,10 +219,10 @@ subroutine ffdev_geoopt_ctrl_minimize(fin)
 end subroutine ffdev_geoopt_ctrl_minimize
 
 !===============================================================================
-! subroutine read_al_controls
+! subroutine read_constraint_controls
 !===============================================================================
 
-subroutine read_al_controls(fin)
+subroutine read_constraint_controls(fin)
 
     use ffdev_geoopt_dat
     use ffdev_utils
@@ -220,6 +234,25 @@ subroutine read_al_controls(fin)
     ! --------------------------------------------
     logical             :: specified
     ! --------------------------------------------------------------------------
+
+    if( ProjectedConstraints ) then
+        call read_positive('Distance tol [A]','proj_disttol',ProjTol(1))
+        call read_positive('Angular tol [rad]','proj_angtol',ProjTol(2))
+        call read_positive('Rank cutoff','proj_rcond',ProjRcond,.true.)
+        call read_positive('Restore factor','proj_restore_tol',ProjRestoreTol,.true.)
+        call read_limit('proj_restore_maxiter',ProjRestoreMaxIter)
+        call read_limit('proj_restore_maxls',ProjRestoreMaxLS)
+        call read_positive('Correction [A]','proj_restore_maxstep',ProjRestoreMaxStep)
+        call read_positive('Merit Armijo','proj_restore_armijo',ProjRestoreArmijo,.true.)
+        call read_positive('Max step [A]','proj_maxstep',ProjMaxStep)
+        call read_positive('Correction ratio','proj_corr_ratio',ProjCorrRatio,.true.)
+        call read_limit('proj_ls_maxiter',ProjLSMaxIter)
+        call read_positive('Shrink factor','proj_ls_shrink',ProjLSShrink,.true.)
+        call read_positive('Energy Armijo','proj_armijo',ProjArmijo,.true.)
+        call read_positive('SD [A^2 mol/kcal]','proj_sd_scale',ProjSDScale)
+        call read_positive('Curvature cutoff','proj_curvature_tol',ProjCurvatureTol,.true.)
+        return
+    end if
 
     specified = prmfile_get_integer_by_key(fin,'al_maxiter',ALMaxIter)
     write(DEV_OUT,'(a,i12,a)') 'Maximum AL iterations (al_maxiter)     = ',ALMaxIter,merge('          ',' (default)',specified)
@@ -243,13 +276,30 @@ subroutine read_al_controls(fin)
 contains
 
     ! ==========================================================================
+    ! subroutine read_limit
+    ! ==========================================================================
+
+    subroutine read_limit(key,value)
+
+        character(*)    :: key
+        integer         :: value
+        ! ----------------------------------------------------------------------
+
+        specified = prmfile_get_integer_by_key(fin,key,value)
+        write(DEV_OUT,'(a,i12,a)') key//repeat(' ',39-len(key))//'= ',value,merge('          ',' (default)',specified)
+        if( value <= 0 ) call ffdev_utils_exit(DEV_ERR,1,key//' must be positive!')
+
+    end subroutine read_limit
+
+    ! ==========================================================================
     ! subroutine read_positive
     ! ==========================================================================
 
-    subroutine read_positive(label,key,value)
+    subroutine read_positive(label,key,value,unit_interval)
 
         character(*)    :: label,key
         real(DEVDP)     :: value
+        logical,optional :: unit_interval
         ! ----------------------------------------------------------------------
 
         specified = prmfile_get_real8_by_key(fin,key,value)
@@ -258,9 +308,13 @@ contains
         if( .not. ieee_is_finite(value) ) call ffdev_utils_exit(DEV_ERR,1,key//' must be finite!')
         if( value <= 0 ) call ffdev_utils_exit(DEV_ERR,1,key//' must be positive!')
 
+        if( present(unit_interval) ) then
+            if( unit_interval .and. value >= 1 ) call ffdev_utils_exit(DEV_ERR,1,key//' must be below one!')
+        end if
+
     end subroutine read_positive
 
-end subroutine read_al_controls
+end subroutine read_constraint_controls
 
 !===============================================================================
 !-------------------------------------------------------------------------------

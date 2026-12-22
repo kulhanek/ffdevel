@@ -51,22 +51,25 @@ def run(points, threads, expected_failures=0, steps=None):
         return evals, next(files.glob("*.log")).read_text(), next(files.glob("*.sia")).read_text()
 
 
-single = run(point, 1)
-changed = point.replace("1.55", "1.56")
-pair = run(point+changed, 1)
-assert pair == run(point+changed, 2)
-assert pair[0] == single[0]+run(changed, 1)[0]
-assert "Geometries excluded: 2, retained rows: 0" in pair[2]
-assert "No eligible observations" in pair[2]
-baseline = run(plain, 1)[2]
-mixed = run(point*2+plain, 2)[2]
-assert "Geometries excluded: 2, retained rows: 7" in mixed
-assert mixed.endswith(baseline)  # same rows and normalization as the eligible point alone
-# Failed attempts are counted. The next geometry still contributes to the report.
-antipodal = point.replace("D -179", "D 0")
-for threads in (1, 2):
-    _, _, sia = run(antipodal+plain, threads, expected_failures=1)
-    assert sia == baseline
-    evals, _, _ = run(point*2, threads, expected_failures=2, steps=1)
-    assert evals == 2
-print("Constrained fitting and SIA checks passed. Pair evaluations", pair[0])
+for projected in (False, True):
+    if projected:
+        control = control.replace("rstmode constraints", "rstmode constraints\nconstraint_algorithm projected")
+    single = run(point, 1)
+    changed = point.replace("1.55", "1.56")
+    pair = run(point+changed, 1)
+    assert pair == run(point+changed, 2)
+    assert pair[0] == single[0]+run(changed, 1)[0]
+    assert "Geometries excluded: 2, retained rows: 0" in pair[2]
+    assert "No eligible observations" in pair[2]
+    baseline = run(plain, 1)[2]
+    mixed = run(point*2+plain, 2)[2]
+    assert "Geometries excluded: 2, retained rows: 7" in mixed
+    assert mixed.endswith(baseline)  # same rows and normalization as the eligible point alone
+    # Failed attempts are counted. The next geometry still contributes to the report.
+    invalid = point.replace("D -179 1 5 7 8", "B 1.57 1 5" if projected else "D 0 1 5 7 8")
+    for threads in (1, 2):
+        _, _, sia = run(invalid+plain, threads, expected_failures=1)
+        assert sia == baseline
+        evals, _, _ = run(point*2, threads, expected_failures=2, steps=1)
+        assert evals == 2
+    print("Constrained fitting and SIA checks passed. Pair evaluations", pair[0])

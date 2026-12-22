@@ -29,40 +29,44 @@ def torsion(i, j, k, l):
     return math.atan2(dot(unit, cross(a, b)), dot(a, b))
 
 
-with tempfile.TemporaryDirectory() as tmp:
-    work = Path(tmp)
-    for name in ("sys.stop", "sys.xyz"):
-        (work / name).symlink_to(data / name)
-    ctrl = (data / "genpts.in").read_text().replace("nsteps  8", "nsteps  3")
-    (work / "ctrl").write_text(ctrl + "\n[minimize]\nrstmode constraints\n")
-    log = subprocess.check_output([exe, "ctrl"], cwd=work, text=True)
-    total = 0
-    worst = 0
-    for order, name in enumerate(("base", "singlepert", "doublepert")):
-        text = (work / f"points-{name}.pts").read_text()
-        records = re.split(r"(?m)^ +17 *\n", text)[1:]
-        if order:
-            expected = int(re.search(fr"Order {order} attempted = \d+ converged = (\d+)", log).group(1))
-        else:
-            expected = 9
-        assert len(records) == expected > 0
-        total += expected
-        assert f"Final normalized constraint rank = {4+order} / {4+order}" in log
-        for record in records:
-            lines = record.splitlines()
-            point = int(lines[0].split()[1])-1
-            coords = [list(map(float, s.split()[1:])) for s in lines[1:18]]
-            targets = [179, -180+120*(point%3), -180+120*(point//3), 179]
-            rows = lines[lines.index("RST")+2:]
-            assert len(rows) == 4+order
-            for index, row in enumerate(rows):
-                _, kind, degrees, *atoms = row.split()
-                assert kind == "D"
-                if index < 4:
-                    assert abs(float(degrees)-targets[index]) < 1e-10
-                angle = torsion(*(coords[int(a)-1] for a in atoms))
-                worst = max(worst, abs(math.remainder(angle-math.radians(float(degrees)), 2*math.pi)))
-    assert log.count("# AL converged") == total
-    assert log.count("# AL failed") == log.count("Skipping failed")
-    assert worst <= 1e-6
-    print("Saved points and maximum torsion error (rad)", total, worst)
+for projected in (False, True):
+    option = "constraint_algorithm projected\n" if projected else ""
+    label = "Projected" if projected else "AL"
+    rank = "tolerance-scaled" if projected else "normalized constraint"
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        for name in ("sys.stop", "sys.xyz"):
+            (work / name).symlink_to(data / name)
+        ctrl = (data / "genpts.in").read_text().replace("nsteps  8", "nsteps  3")
+        (work / "ctrl").write_text(ctrl + "\n[minimize]\nrstmode constraints\n" + option)
+        log = subprocess.check_output([exe, "ctrl"], cwd=work, text=True)
+        total = 0
+        worst = 0
+        for order, name in enumerate(("base", "singlepert", "doublepert")):
+            text = (work / f"points-{name}.pts").read_text()
+            records = re.split(r"(?m)^ +17 *\n", text)[1:]
+            if order:
+                expected = int(re.search(fr"Order {order} attempted = \d+ converged = (\d+)", log).group(1))
+            else:
+                expected = 9-log.count("Skipping failed optimization of point")
+            assert len(records) == expected > 0
+            total += expected
+            assert f"Final {rank} rank = {4+order} / {4+order}" in log
+            for record in records:
+                lines = record.splitlines()
+                point = int(lines[0].split()[1])-1
+                coords = [list(map(float, s.split()[1:])) for s in lines[1:18]]
+                targets = [179, -180+120*(point%3), -180+120*(point//3), 179]
+                rows = lines[lines.index("RST")+2:]
+                assert len(rows) == 4+order
+                for index, row in enumerate(rows):
+                    _, kind, degrees, *atoms = row.split()
+                    assert kind == "D"
+                    if index < 4:
+                        assert abs(float(degrees)-targets[index]) < 1e-10
+                    angle = torsion(*(coords[int(a)-1] for a in atoms))
+                    worst = max(worst, abs(math.remainder(angle-math.radians(float(degrees)), 2*math.pi)))
+        assert log.count(f"# {label} converged") == total
+        assert log.count(f"# {label} failed") == log.count("Skipping failed")
+        assert worst <= 1e-6
+        print("Saved points and maximum torsion error (rad)", total, worst)

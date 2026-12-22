@@ -38,6 +38,21 @@ subroutine ffdev_geoopt_set_default()
 ! === [minimize] ===============================================================
     OptimizationMethod  = MINIMIZATION_LBFGS
     ExactConstraints    = .false.
+    ProjectedConstraints = .false.
+    ProjTol             = 1.0d-6
+    ProjRcond           = 1.0d-8
+    ProjRestoreTol      = 0.1d0
+    ProjRestoreMaxIter  = 50
+    ProjRestoreMaxLS    = 20
+    ProjRestoreMaxStep  = 0.1d0
+    ProjRestoreArmijo   = 1.0d-4
+    ProjMaxStep         = 0.2d0
+    ProjCorrRatio       = 0.5d0
+    ProjLSMaxIter       = 30
+    ProjLSShrink        = 0.5d0
+    ProjArmijo          = 1.0d-4
+    ProjSDScale         = 0.01d0
+    ProjCurvatureTol    = 1.0d-8
     ALMaxIter           = 30
     ALTol               = 1.0d-6
     ALMu                = 100.0d0
@@ -122,6 +137,7 @@ subroutine ffdev_geoopt_run(fout,top,geo)
     use ffdev_topology
     use ffdev_geometry
     use ffdev_geoopt_al, only: ffdev_geoopt_run_al
+    use ffdev_geoopt_projected, only: ffdev_geoopt_run_projected
 
     implicit none
     integer         :: fout
@@ -135,7 +151,11 @@ subroutine ffdev_geoopt_run(fout,top,geo)
     geo%exact_constraints = .false.
     geo%constraint_failure = ''
     if( ExactConstraints .and. geo%nrst > 0 ) then
-        call ffdev_geoopt_run_al(fout,top,geo)
+        if( ProjectedConstraints ) then
+            call ffdev_geoopt_run_projected(fout,top,geo)
+        else
+            call ffdev_geoopt_run_al(fout,top,geo)
+        end if
     else
         call opt_legacy(fout,top,geo)
     end if
