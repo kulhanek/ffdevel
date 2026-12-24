@@ -18,8 +18,12 @@
 
 module ffdev_genpoints_control
 
-use ffdev_sizes, only: DEVDP
-use ffdev_variables, only: DEV_OUT, DEV_ERR
+use ffdev_sizes, only:          DEVDP
+use ffdev_constants, only:      CND_GT
+use ffdev_control_utils, only:  ffdev_ctrl_open_section, ffdev_ctrl_read_stritem, ffdev_ctrl_read_keyitem, &
+                                ffdev_ctrl_read_logical, ffdev_ctrl_read_real8, ffdev_ctrl_read_integer, &
+                                ffdev_ctrl_check_integer
+use ffdev_variables, only:      DEV_OUT, DEV_ERR
 
 implicit none
 contains
@@ -36,57 +40,30 @@ subroutine ffdev_genpoints_ctrl_files(fin)
 
     implicit none
     type(PRMFILE_TYPE)  :: fin
+    ! -------------------------------------------
+    logical             :: found
     ! --------------------------------------------------------------------------
 
-    write(DEV_OUT,'(/,a)') '=== [files] ===================================================================='
-
-    if(.not. prmfile_open_section(fin,'files')) then
+    call ffdev_ctrl_open_section(fin,'files',found)
+    if( .not. found ) then
         call ffdev_utils_exit(DEV_ERR,1,'[files] section not found.')
     end if
 
-    ! topology file
-    if(.not. prmfile_get_string_by_key(fin,'topology', GenTopName)) then
+    GenTopName = ''
+    call ffdev_ctrl_read_stritem(fin,'Topology file (topology)',GenTopName)
+    if( len_trim(GenTopName) .eq. 0 ) then
         call ffdev_utils_exit(DEV_ERR,1,'Topology (topology) is not specified!')
     end if
-    write (DEV_OUT,10) trim(GenTopName)
 
-    ! input file
-    if(.not. prmfile_get_string_by_key(fin,'input', GenCrdName)) then
+    GenCrdName = ''
+    call ffdev_ctrl_read_stritem(fin,'Initial coordinate file (input)',GenCrdName)
+    if( len_trim(GenCrdName) .eq. 0 ) then
         call ffdev_utils_exit(DEV_ERR,1,'Input coordinates (input) are required!')
     end if
-    write (DEV_OUT,20) trim(GenCrdName)
 
-    ! output points
-    if(.not. prmfile_get_string_by_key(fin,'output', GenOutName)) then
-        write (DEV_OUT,45) trim(GenOutName)
-    else
-        write (DEV_OUT,40) trim(GenOutName)
-    end if
-
-    ! energy profile
-    if(.not. prmfile_get_string_by_key(fin,'energy', GenENEName)) then
-        write (DEV_OUT,65) trim(GenENEName)
-    else
-        write (DEV_OUT,60) trim(GenENEName)
-    end if
-
-    ! global point
-    if(.not. prmfile_get_string_by_key(fin,'global', GenFinName)) then
-        write (DEV_OUT,55) trim(GenFinName)
-    else
-        write (DEV_OUT,50) trim(GenFinName)
-    end if
-
-    return
-
-10 format('Topology file (topology)               = ',a)
-20 format('Initial coordinate file (input)        = ',a)
-40 format('Output points (output)                 = ',a)
-45 format('Output points (output)                 = ',a12,'                  (default)')
-50 format('Global point (global)                  = ',a)
-55 format('Global point (global)                  = ',a12,'                  (default)')
-60 format('Energy profile (energy)                = ',a)
-65 format('Energy profile (energy)                = ',a12,'                  (default)')
+    call ffdev_ctrl_read_stritem(fin,'Output points (output)',GenOutName)
+    call ffdev_ctrl_read_stritem(fin,'Energy profile (energy)',GenENEName)
+    call ffdev_ctrl_read_stritem(fin,'Global point (global)',GenFinName)
 
 end subroutine ffdev_genpoints_ctrl_files
 
@@ -103,57 +80,15 @@ subroutine ffdev_genpoints_ctrl_points(fin)
     implicit none
     type(PRMFILE_TYPE)  :: fin
     ! --------------------------------------------
-    character(80)       :: method
+    logical             :: found
     ! --------------------------------------------------------------------------
 
-    write(DEV_OUT,'(/,a)') '=== [points] ==================================================================='
-
-    if( .not. prmfile_open_section(fin,'points') ) then
-        select case(GeneratorMethod)
-            case(GENPOINTS_SYSTEMATIC_METHOD)
-                write(DEV_OUT,15) 'systematic'
-            case(GENPOINTS_SOBOL_METHOD)
-                write(DEV_OUT,15) 'sobol'
-            case default
-                call ffdev_utils_exit(DEV_ERR,1,'Unknown generator method!')
-        end select
-        write(DEV_OUT,25) prmfile_onoff(PerturbSiblings)
-        write(DEV_OUT,35) BasePerturbation
-        write(DEV_OUT,45) RandomPerturbation
-        return
-    else
-        if( prmfile_get_string_by_key(fin,'method',method) ) then
-            write(DEV_OUT,10) trim(method)
-        else
-            method = 'systematic'
-            write(DEV_OUT,15) trim(method)
-        end if
-
-        select case(method)
-            case('systematic')
-                GeneratorMethod = GENPOINTS_SYSTEMATIC_METHOD
-            case('sobol')
-                GeneratorMethod = GENPOINTS_SOBOL_METHOD
-            case default
-                call ffdev_utils_exit(DEV_ERR,1,'Unknown generator method!')
-        end select
-
-        if( prmfile_get_logical_by_key(fin,'siblings', PerturbSiblings)) then
-            write(DEV_OUT,20) prmfile_onoff(PerturbSiblings)
-        else
-            write(DEV_OUT,25) prmfile_onoff(PerturbSiblings)
-        end if
-        if( prmfile_get_real8_by_key(fin,'basepert', BasePerturbation)) then
-            write(DEV_OUT,30) BasePerturbation
-        else
-            write(DEV_OUT,35) BasePerturbation
-        end if
-        if( prmfile_get_real8_by_key(fin,'rndpert', RandomPerturbation)) then
-            write(DEV_OUT,40) RandomPerturbation
-        else
-            write(DEV_OUT,45) RandomPerturbation
-        end if
-    end if
+    call ffdev_ctrl_open_section(fin,'points',found)
+    call ffdev_ctrl_read_keyitem(fin,'Point generator method (method)',GENPOINTS_NAMES,GeneratorMethod)
+    call ffdev_ctrl_read_logical(fin,'Perturb sibling torsions (siblings)',PerturbSiblings)
+    call ffdev_ctrl_read_real8(fin,'Base perturbation (basepert)',BasePerturbation,'F16.1')
+    call ffdev_ctrl_read_real8(fin,'Random perturbation (rndpert)',RandomPerturbation,'F16.1')
+    if( .not. found ) return
 
     select case(GeneratorMethod)
         case(GENPOINTS_SYSTEMATIC_METHOD)
@@ -163,18 +98,6 @@ subroutine ffdev_genpoints_ctrl_points(fin)
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Unknown generator method!')
     end select
-
- 10 format('Point generator method (method)        = ',A)
- 15 format('Point generator method (method)        = ',A16,'              (default)')
-
- 20 format('Perturb sibling torsions (siblings)    = ',A)
- 25 format('Perturb sibling torsions (siblings)    = ',A16,'              (default)')
-
- 30 format('Base perturbation (basepert)           = ',F16.1)
- 35 format('Base perturbation (basepert)           = ',F16.1,'              (default)')
-
- 40 format('Random perturbation (rndpert)          = ',F16.1)
- 45 format('Random perturbation (rndpert)          = ',F16.1,'              (default)')
 
 end subroutine ffdev_genpoints_ctrl_points
 
@@ -186,30 +109,15 @@ subroutine read_systematic_method(fin)
 
     use prmfile
     use ffdev_genpoints_dat
-    use ffdev_utils
 
     implicit none
     type(PRMFILE_TYPE)  :: fin
     ! --------------------------------------------------------------------------
 
-    write(DEV_OUT,'(/,a)') '=== [systematic] ==============================================================='
-
-    if( .not. prmfile_open_section(fin,'systematic') ) then
-        write(DEV_OUT,15) NumOf1DPoints
-        return
-    end if
-
-    if( prmfile_get_integer_by_key(fin,'nsteps', NumOf1DPoints)) then
-        write(DEV_OUT,10) NumOf1DPoints
-        if( NumOf1DPoints .le. 1 ) then
-            call ffdev_utils_exit(DEV_ERR,1,'nsteps has to be greater than one!')
-        end if
-    else
-        write(DEV_OUT,15) NumOf1DPoints
-    end if
-
- 10  format ('Number of CV steps (nsteps)            = ',I16)
- 15  format ('Number of CV steps (nsteps)            = ',I16,'              (default)')
+    call ffdev_ctrl_open_section(fin,'systematic')
+    call ffdev_ctrl_read_integer(fin,'Number of CV steps (nsteps)',NumOf1DPoints,'I12')
+    call ffdev_ctrl_check_integer('systematic','nsteps',NumOf1DPoints,1,CND_GT)
+    call ffdev_ctrl_read_real8(fin,'Start value (start)',StartValue,'F16.1')
 
 end subroutine read_systematic_method
 
@@ -221,40 +129,15 @@ subroutine read_sobol_method(fin)
 
     use prmfile
     use ffdev_genpoints_dat
-    use ffdev_utils
 
     implicit none
     type(PRMFILE_TYPE)  :: fin
     ! --------------------------------------------------------------------------
 
-    write(DEV_OUT,'(/,a)') '=== [sobol] ===================================================================='
-
-    if( .not. prmfile_open_section(fin,'sobol') ) then
-        write(DEV_OUT,15) NumOfBits
-        write(DEV_OUT,25) prmfile_onoff(Scramble)
-        return
-    end if
-
-    if( prmfile_get_integer_by_key(fin,'nbits', NumOfBits)) then
-        write(DEV_OUT,10) NumOfBits
-        if( NumOfBits .le. 1 ) then
-            call ffdev_utils_exit(DEV_ERR,1,'nbits has to be greater than one!')
-        end if
-    else
-        write(DEV_OUT,15) NumOfBits
-    end if
-
-    if( prmfile_get_logical_by_key(fin,'scramble', Scramble)) then
-        write(DEV_OUT,20) prmfile_onoff(Scramble)
-    else
-        write(DEV_OUT,25) prmfile_onoff(Scramble)
-    end if
-
- 10  format ('Number of bits (nbits)                = ',I16)
- 15  format ('Number of bits (nbits)                = ',I16,'              (default)')
-
- 20  format ('Scramble sequence (scramble)          = ',A16)
- 25  format ('Scramble sequence (scramble)          = ',A16,'              (default)')
+    call ffdev_ctrl_open_section(fin,'sobol')
+    call ffdev_ctrl_read_integer(fin,'Number of bits (nbits)',NumOfBits,'I12')
+    call ffdev_ctrl_check_integer('sobol','nbits',NumOfBits,1,CND_GT)
+    call ffdev_ctrl_read_logical(fin,'Scramble sequence (scramble)',Scramble)
 
 end subroutine read_sobol_method
 
@@ -276,14 +159,13 @@ subroutine ffdev_genpoints_read_restraints(fin,geo)
     type(GEOMETRY), intent(in) :: geo
     type(RESTRAINT)     :: cv
     integer, target     :: atoms(4)
-    logical             :: keep
+    logical             :: keep, found
     integer             :: i, j, natoms, ios, nrestraints
     character(256)      :: field
     ! --------------------------------------------------------------------------
 
-    write(DEV_OUT,'(/,a)') '=== [restraints] ==============================================================='
-
-    if( .not. prmfile_open_section(fin,'restraints') ) then
+    call ffdev_ctrl_open_section(fin,'restraints',found)
+    if( .not. found ) then
         call ffdev_utils_exit(DEV_ERR,1,'[restraints] section not found.')
     end if
 

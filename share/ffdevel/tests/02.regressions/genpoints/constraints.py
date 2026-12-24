@@ -38,6 +38,10 @@ for projected in (False, True):
         for name in ("sys.stop", "sys.xyz"):
             (work / name).symlink_to(data / name)
         ctrl = (data / "genpts.in").read_text().replace("nsteps  8", "nsteps  3")
+        grid = [-179, -59, 61]
+        if projected:
+            ctrl = ctrl.replace("nsteps  3", "nsteps  3\nstart 60")
+            grid = [60, -180, -60]
         (work / "ctrl").write_text(ctrl + "\n[minimize]\nrstmode constraints\n" + option)
         log = subprocess.check_output([exe, "ctrl"], cwd=work, text=True)
         total = 0
@@ -56,7 +60,7 @@ for projected in (False, True):
                 lines = record.splitlines()
                 point = int(lines[0].split()[1])-1
                 coords = [list(map(float, s.split()[1:])) for s in lines[1:18]]
-                targets = [179, -180+120*(point%3), -180+120*(point//3), 179]
+                targets = [179, grid[point%3], grid[point//3], 179]
                 rows = lines[lines.index("RST")+2:]
                 assert len(rows) == 4+order
                 for index, row in enumerate(rows):

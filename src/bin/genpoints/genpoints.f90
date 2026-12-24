@@ -185,7 +185,7 @@ subroutine genpoints_systematic
 
     implicit none
     integer         :: nscan, i, j, grid_index
-    real(DEVDP)     :: step
+    real(DEVDP)     :: start, step, angle
     ! --------------------------------------------------------------------------
 
     write(DEV_OUT,'(A)') 'Method = systematic'
@@ -202,12 +202,14 @@ subroutine genpoints_systematic
     write(DEV_OUT,'(a,i0)') 'Number of grid points = ',NPoints
 
     call genpoints_init_points(nscan)
+    start = StartValue * DEV_D2R
     step = 2.0_DEVDP * DEV_PI / NumOf1DPoints
     do i=1,NPoints
-        ! Enumerate [-pi,pi) with the first scanned restraint varying fastest.
+        ! Enumerate with the first scanned restraint varying fastest.
         grid_index = i - 1
         do j=1,nscan
-            Points(i)%dihedrals(j) = -DEV_PI + step * mod(grid_index,NumOf1DPoints)
+            angle = start + step * mod(grid_index,NumOf1DPoints)
+            Points(i)%dihedrals(j) = modulo(angle+DEV_PI,2*DEV_PI) - DEV_PI
             grid_index = grid_index / NumOf1DPoints
         end do
     end do

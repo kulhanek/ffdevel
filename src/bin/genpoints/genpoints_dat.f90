@@ -24,24 +24,28 @@ implicit none
 
 ! ------------------------------------------------------------------------------
 ! generator methods
-integer, parameter     :: GENPOINTS_SYSTEMATIC_METHOD   = 1
-integer, parameter     :: GENPOINTS_SOBOL_METHOD        = 2
+integer, parameter     :: GENPOINTS_SYSTEMATIC_METHOD   = 0
+integer, parameter     :: GENPOINTS_SOBOL_METHOD        = 1
+
+character(len=16), parameter :: GENPOINTS_NAMES(0:1) = &
+    [character(len=16) :: 'systematic', 'sobol']
 
 ! === [files] ==================================================================
-character(len=MAX_PATH) :: GenTopName      ! input topology name
-character(len=MAX_PATH) :: GenCrdName      ! input coordinate name
-character(len=MAX_PATH) :: GenOutName   = 'points.pts'      ! output name
-character(len=MAX_PATH) :: GenENEName   = 'points.ene'      ! energy name
-character(len=MAX_PATH) :: GenFinName   = 'min.pts'         ! structure with global minimum energy
+character(len=MAX_PATH) :: GenTopName      ! input topology name (topology)
+character(len=MAX_PATH) :: GenCrdName      ! input coordinate name (input)
+character(len=MAX_PATH) :: GenOutName   = 'points.pts'      ! output name (output)
+character(len=MAX_PATH) :: GenENEName   = 'points.ene'      ! energy name (energy)
+character(len=MAX_PATH) :: GenFinName   = 'min.pts'         ! structure with global minimum energy (global)
 
 ! === [points] =================================================================
-integer         :: GeneratorMethod      = GENPOINTS_SYSTEMATIC_METHOD
-logical         :: PerturbSiblings      = .false.
-real(DEVDP)     :: BasePerturbation     = 20.0d0
-real(DEVDP)     :: RandomPerturbation   = 10.0d0
+integer         :: GeneratorMethod      = GENPOINTS_SYSTEMATIC_METHOD   ! (method)
+logical         :: PerturbSiblings      = .false.                       ! (siblings)
+real(DEVDP)     :: BasePerturbation     = 20.0d0                        ! (basepert)
+real(DEVDP)     :: RandomPerturbation   = 10.0d0                        ! (rndpert)
 
 ! === [systematic] =============================================================
 integer         :: NumOf1DPoints        = 18        ! (nsteps)
+real(DEVDP)     :: StartValue           = -179.0    ! (start)
 
 ! === [sobol] ==================================================================
 integer         :: NumOfBits            = 8         ! (nbits)
