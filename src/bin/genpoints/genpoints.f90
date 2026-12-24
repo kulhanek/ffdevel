@@ -31,6 +31,8 @@ program ffdev_genpoints_program
     use ffdev_genpoints_dat
     use ffdev_geoopt_control
     use ffdev_geoopt_dat, only: RstMode,RSTMODE_RESTRAINTS,RSTMODE_CONSTRAINTS
+    use ffdev_solvents_dat
+    use ffdev_solvents_control
 
     implicit none
     character(len=MAX_PATH) :: ctrlname      ! input control file name
@@ -111,6 +113,19 @@ program ffdev_genpoints_program
     call ffdev_genpoints_read_restraints(fin,geo)
 
     call ffdev_geoopt_ctrl_minimize(fin)
+
+    ! try to load solvent
+    if( prmfile_open_group(fin,'SOLVENTS') ) then
+        call ffdev_solvents_ctrl(fin)
+    end if
+
+    if( NumOfSolvents .gt. 1) then
+        call ffdev_utils_exit(DEV_ERR,1,'Only one solvent can be specified in the control file!')
+    end if
+
+    if( NumOfSolvents .eq. 1 ) then
+        top%solvent_id = 1
+    end if
 
     ! check if everything was read
     if( prmfile_count_ulines(fin) .ne. 0 ) then
