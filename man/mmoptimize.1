@@ -226,8 +226,10 @@ skips failed points.
 marks the geometry as failed, counts the failure and continues fitting.
 Each penalty retains its existing handling of failed geometries.
 .PP
-Geometry-response SIA excludes exact-constrained results and reports
-the exclusions. The marker applies to successful optimizations in memory.
+Geometry-response SIA uses the Lagrangian Hessian projected onto the
+constraint tangent space for both exact methods. Constraint targets
+remain fixed as force-field parameters vary. Only successful optimizations in
+memory carry the exact-constraint marker.
 A reloaded PTS point has no optimization history.
 Physical energy, gradient, Hessian, IHess and fixed-geometry sensitivities
 remain physical in both exact modes.

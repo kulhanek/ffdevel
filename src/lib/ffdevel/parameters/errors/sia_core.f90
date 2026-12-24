@@ -26,7 +26,7 @@ use ffdev_geometry_dat, only: GEOMETRY
 
 implicit none
 private
-integer,parameter,public :: SIA_EXACT_CONSTRAINTS = -5
+integer,parameter,public :: SIA_CONSTRAINT_FAILURE = -5
 public :: ffdev_sia_parameter_label
 public :: ffdev_sia_init, ffdev_sia_add_block, ffdev_sia_report
 public :: ffdev_sia_geometry_response, ffdev_sia_geometry_block
@@ -199,11 +199,13 @@ end subroutine ffdev_sia_gradient_block
 ! Solve H dx/dp = -d(grad E)/dp in the space of internal displacements.
 ! Positive info identifies an undefined restraint. Negative info indicates
 ! insufficient atoms (-1), failed diagonalization (-2), negative curvature
-! (-3), absence of positive modes (-4) or unsupported exact constraint response (-5).
+! (-3), absence of positive modes (-4) or failed constraint factorization (-5).
 ! ==============================================================================
 
 subroutine ffdev_sia_geometry_response(sia,top,geo,response,info)
 
+    use ffdev_constraint_space, only: CV_SPACE, ffdev_space_init, ffdev_space_factor, ffdev_space_multipliers
+    use ffdev_constraints, only: ffdev_constraints_eval
     use ffdev_hessian, only: ffdev_hessian_all
     use ffdev_restraints, only: ffdev_restraints_get_hessian
     use ffdev_gradient, only: ffdev_gradient_pgrad
@@ -215,6 +217,10 @@ subroutine ffdev_sia_geometry_response(sia,top,geo,response,info)
     real(DEVDP),allocatable,intent(out)     :: response(:,:)
     integer,intent(out)                     :: info
     ! --------------------------------------------
+    type(CV_SPACE)                          :: space
+    character(96)                           :: reason
+    real(DEVDP),allocatable                 :: lambda(:)
+    integer                                 :: rank
     type(GEOMETRY)                          :: tmp
     integer                                 :: i,j,k,n,m,nrigid,col,first
     real(DEVDP)                             :: center(3),axis(3),length,tol
@@ -223,37 +229,60 @@ subroutine ffdev_sia_geometry_response(sia,top,geo,response,info)
     integer,allocatable                     :: iwork(:)
     ! --------------------------------------------------------------------------
 
-    if( geo%exact_constraints .and. geo%nrst > 0 ) then
-        info = SIA_EXACT_CONSTRAINTS
-        return
-    end if
     m = geo%natoms
     n = 3*m
     info = -1
     if( m < 2 ) return
 
-    ! Keep energies, gradients and any stored normal modes of geo intact.
-    allocate(h(n,n))
-    if( geo%nrst > 0 ) then
-        allocate(rst(3,m,3,m))
-        call ffdev_restraints_get_hessian(geo,rst,info)
-        if( info /= 0 ) return
-        h = reshape(rst,[n,n])
-        deallocate(rst)
-    else
-        h = 0.0d0
-    end if
+    ! Evaluate constraints on a copy because evaluation updates the CV values.
     tmp%natoms = m
     tmp%crd => geo%crd
+    rank = 0
+    if( geo%nrst > 0 ) then
+        allocate(rst(3,m,3,m))
+        if( geo%exact_constraints ) then
+            info = SIA_CONSTRAINT_FAILURE
+            if( .not. associated(geo%rst) ) return
+            if( size(geo%rst) < geo%nrst ) return
+            tmp%nrst = geo%nrst
+            allocate(tmp%rst(tmp%nrst),source=geo%rst(:tmp%nrst))
+            call ffdev_space_init(space,n,[(1.0d0,i=1,tmp%nrst)])
+            call ffdev_constraints_eval(tmp,space%c,space%jac,reason)
+            deallocate(tmp%rst)
+            tmp%nrst = 0
+            if( reason /= '' ) return
+            call ffdev_space_factor(space,reason)
+            if( reason /= '' ) return
+            rank = space%rank
+        else
+            call ffdev_restraints_get_hessian(geo,rst,info)
+            if( info /= 0 ) return
+        end if
+    end if
+
+    ! Keep energies, gradients and any stored normal modes of geo intact.
     allocate(tmp%grd(3,m),tmp%hess(3,m,3,m))
     call ffdev_hessian_all(top,tmp)
-    h = h+reshape(tmp%hess,[n,n])
-    deallocate(tmp%grd,tmp%hess)
+    h = reshape(tmp%hess,[n,n])
+    deallocate(tmp%hess)
+
+    ! Recover multipliers from the physical gradient for either optimizer.
+    if( rank > 0 ) then
+        allocate(lambda(geo%nrst))
+        call ffdev_space_multipliers(space,reshape(tmp%grd,[n]),lambda)
+        call ffdev_restraints_get_hessian(geo,rst,info,lambda)
+    end if
+    deallocate(tmp%grd)
+    if( allocated(rst) ) then
+        if( info /= 0 ) return
+        h = h+reshape(rst,[n,n])
+        deallocate(rst)
+    end if
 
     ! Project out translations and rotations explicitly. A linear molecule
     ! has only two independent rotations. Residual gradients at a finite
     ! optimization tolerance can otherwise shift the rotational eigenvalues.
-    allocate(rigid(n,6),v(n))
+    allocate(rigid(n,6+rank),v(n))
     center = sum(geo%crd,dim=2)/m
     rigid = 0.0d0
     do i=1,3
@@ -274,7 +303,17 @@ subroutine ffdev_sia_geometry_response(sia,top,geo,response,info)
         nrigid = nrigid+1
         rigid(:,nrigid) = v/norm2(v)
     end do
-    do i=1,nrigid
+    ! Internal CV gradients are orthogonal to rigid motions. Project both
+    ! sides of the Lagrangian Hessian onto the remaining tangent space.
+    if( rank > 0 ) then
+        if( nrigid+rank == n ) then
+            allocate(response(n,size(sia%ids)),source=0.0d0)
+            info = 0
+            return
+        end if
+        rigid(:,nrigid+1:nrigid+rank) = space%u(:,:rank)
+    end if
+    do i=1,nrigid+rank
         v = matmul(h,rigid(:,i))
         do j=1,n
             h(:,j) = h(:,j)-v*rigid(j,i)
@@ -302,7 +341,9 @@ subroutine ffdev_sia_geometry_response(sia,top,geo,response,info)
         info = -4
         return
     end if
-    if( first > nrigid+1 ) write(DEV_OUT,'(a,i0)') '# Additional null modes excluded from geometry response = ',first-1-nrigid
+    if( first > nrigid+rank+1 ) then
+        write(DEV_OUT,'(a,i0)') '# Additional null modes excluded from geometry response = ',first-1-nrigid-rank
+    end if
 
     ! Fold parameter identities before solving. Only independent columns
     ! are retained in the response shared by the geometry penalties.

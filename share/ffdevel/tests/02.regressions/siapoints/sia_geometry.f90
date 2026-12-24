@@ -122,10 +122,64 @@ program test_sia_geometry
     call ffdev_sia_geometry_response(sia,top,g,response,info)
     if( info /= -4 .or. allocated(response) ) error stop 'no positive modes'
 
+    call check_constrained_triangle()
     call check_special_penalties()
     print *, 'Geometry SIA checks passed.'
 
 contains
+
+    ! ==========================================================================
+    ! subroutine check_constrained_triangle
+    ! ==========================================================================
+
+    subroutine check_constrained_triangle()
+
+        implicit none
+        type(TOPOLOGY)          :: triangle
+        type(GEOMETRY)          :: geo
+        real(DEVDP)             :: dx(3,3),unit(3)
+        integer                 :: r
+        ! ----------------------------------------------------------------------
+
+        ! The stretched base carries a nonzero multiplier. Its curvature
+        ! must cancel so the free sides follow their own equilibrium lengths.
+        call ffdev_topology_init(triangle)
+        triangle%natoms = 3
+        triangle%nbonds = 3
+        triangle%nbond_types = 3
+        triangle%nnb_types = 0
+        triangle%nb_params_update = .false.
+        allocate(triangle%atoms(3),triangle%bonds(3),triangle%bond_types(3))
+        triangle%bonds = [BOND(1,2,1),BOND(1,3,2),BOND(2,3,3)]
+        triangle%bond_types%k = 100.0d0
+        triangle%bond_types%d0 = [1.0d0,1.0d0,1.0d0]
+        triangle%bond_types(1)%prm_d0 = 1
+        triangle%bond_types(2)%prm_d0 = 2
+        geo%natoms = 3
+        geo%exact_constraints = .true.
+        allocate(geo%crd(3,3),geo%rst(2))
+        geo%crd(:,1) = [-0.6d0,0.0d0,0.0d0]
+        geo%crd(:,2) = [ 0.6d0,0.0d0,0.0d0]
+        geo%crd(:,3) = [ 0.0d0,0.8d0,0.0d0]
+        ! Repeating the constraint must leave the response unchanged.
+        do r=1,2
+            geo%nrst = r
+            allocate(geo%rst(r)%ai(2))
+            geo%rst(r)%ai = [1,2]
+            geo%rst(r)%cvtype = 'B'
+            geo%rst(r)%trg_value = 1.2d0
+            call ffdev_sia_geometry_response(sia,triangle,geo,response,info)
+            if( info /= 0 ) error stop 'triangle response'
+            if( maxval(abs(response(:,1))) > 1.0d-8 ) error stop 'fixed base parameter'
+            dx = reshape(response(:,2),[3,3])
+            if( abs(dx(1,2)-dx(1,1)) > 1.0d-8 ) error stop 'base constraint'
+            unit = geo%crd(:,3)-geo%crd(:,1)
+            if( abs(dot_product(unit,dx(:,3)-dx(:,1))-1.0d0) > 1.0d-8 ) error stop 'free side'
+            unit = geo%crd(:,3)-geo%crd(:,2)
+            if( abs(dot_product(unit,dx(:,3)-dx(:,2))) > 1.0d-8 ) error stop 'opposite side'
+        end do
+
+    end subroutine check_constrained_triangle
 
     ! Check the direct phase term and the interfragment switch independently
     ! of the response solver using known Cartesian response columns.

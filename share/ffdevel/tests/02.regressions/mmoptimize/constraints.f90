@@ -9,7 +9,7 @@ program test_constraints
     use ffdev_gradient
     use ffdev_gradient_utils
     use ffdev_sia_dat, only: SIA_TYPE
-    use ffdev_sia_core, only: ffdev_sia_geometry_response,SIA_EXACT_CONSTRAINTS
+    use ffdev_sia_core, only: ffdev_sia_geometry_response
 
     implicit none
     type(GEOMETRY)          :: g
@@ -111,10 +111,13 @@ program test_constraints
     call ffdev_geoopt_reset_stat_counters()
     call solve_bond(6)
     if( .not. g%exact_constraints .or. abs(g%rst(1)%value-1.2d0) > ALTol(1) ) error stop 'bond solution'
+    sia%ids = [1]
+    sia%column = [1]
     budget = int(NumberOfGrdEvals)
     if( abs(g%grd(1,2)-20.0d0) > 1.0d-6 ) error stop 'physical force at constrained minimum'
     call ffdev_sia_geometry_response(sia,top,g,response,info)
-    if( info /= SIA_EXACT_CONSTRAINTS .or. allocated(response) ) error stop 'harmonic SIA leakage'
+    if( info /= 0 ) error stop 'fixed bond response'
+    if( any(response /= 0.0d0) ) error stop 'fixed bond moved'
     NOptSteps = budget-1
     call solve_bond()
     if( .not. g%trg_crd_optfailed .or. g%exact_constraints ) error stop 'budget failed'
@@ -144,7 +147,8 @@ program test_constraints
         end do
         if( abs((e2-e1)/0.002d0-20.0d0) > 1d-8 ) error stop 'projected target derivative'
         call ffdev_sia_geometry_response(sia,top,g,response,info)
-        if( info /= SIA_EXACT_CONSTRAINTS .or. allocated(response) ) error stop 'projected SIA leakage'
+        if( info /= 0 ) error stop 'fixed bond response'
+        if( any(response /= 0.0d0) ) error stop 'fixed bond moved'
     end do
     NOptSteps = 5000
     ! Compare a stiff restraint on the same minimum branch.

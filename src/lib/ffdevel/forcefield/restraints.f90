@@ -80,9 +80,10 @@ end subroutine ffdev_restraints_get_penalty
 ! subroutine ffdev_restraints_get_hessian
 ! Cartesian Hessian of the restraint energy at fixed driving targets.
 ! For each CV q, differentiate K*(q-target)*grad(q) on its own atoms.
+! With exact constraints, differentiate lambda*grad(q) at fixed multipliers.
 ! ==============================================================================
 
-subroutine ffdev_restraints_get_hessian(geo,hess,info)
+subroutine ffdev_restraints_get_hessian(geo,hess,info,lambda)
 
     use ffdev_jacobian, only: ffdev_jacobian_cv_column
     use ffdev_utils, only: vcross
@@ -91,6 +92,7 @@ subroutine ffdev_restraints_get_hessian(geo,hess,info)
     type(GEOMETRY),intent(in)   :: geo
     real(DEVDP),intent(out)     :: hess(:,:,:,:)
     integer,intent(out)         :: info
+    real(DEVDP),optional,intent(in) :: lambda(:)
     ! --------------------------------------------
     type(RESTRAINT)             :: cv
     integer,target              :: local(4) = [1,2,3,4]
@@ -188,7 +190,11 @@ subroutine ffdev_restraints_get_hessian(geo,hess,info)
                     end select
                     do l=1,n
                         m = rst%ai(l)
-                        hess(:,m,k,rst%ai(j)) = hess(:,m,k,rst%ai(j))+fc*(dq(:,l)*dq(k,j)+delta*ddq(:,l))
+                        if( present(lambda) ) then
+                            hess(:,m,k,rst%ai(j)) = hess(:,m,k,rst%ai(j))+lambda(i)*ddq(:,l)
+                        else
+                            hess(:,m,k,rst%ai(j)) = hess(:,m,k,rst%ai(j))+fc*(dq(:,l)*dq(k,j)+delta*ddq(:,l))
+                        end if
                     end do
                 end do
             end do

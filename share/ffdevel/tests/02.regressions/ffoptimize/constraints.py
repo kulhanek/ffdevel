@@ -59,12 +59,10 @@ for projected in (False, True):
     pair = run(point+changed, 1)
     assert pair == run(point+changed, 2)
     assert pair[0] == single[0]+run(changed, 1)[0]
-    assert "Geometries excluded: 2, retained rows: 0" in pair[2]
-    assert "No eligible observations" in pair[2]
+    assert "Sensitivity matrix rows = 14, columns = 5" in pair[2]
     baseline = run(plain, 1)[2]
     mixed = run(point*2+plain, 2)[2]
-    assert "Geometries excluded: 2, retained rows: 7" in mixed
-    assert mixed.endswith(baseline)  # same rows and normalization as the eligible point alone
+    assert "Sensitivity matrix rows = 21, columns = 5" in mixed
     # Failed attempts are counted. The next geometry still contributes to the report.
     invalid = point.replace("D -179 1 5 7 8", "B 1.57 1 5" if projected else "D 0 1 5 7 8")
     for threads in (1, 2):
