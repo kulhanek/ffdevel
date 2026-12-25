@@ -35,6 +35,9 @@ contains
 
 ! ==============================================================================
 ! subroutine ffdev_targetset_ctrl
+!
+! Read and preprocess target sets from fin. allow_nopoints permits empty sets.
+! Optional records returns the file positions of the input points.
 ! ==============================================================================
 
 subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
@@ -54,7 +57,7 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
     character(PRMFILE_MAX_PATH) :: string,topin,key,geoname,sweight,field,wmode,solname
     integer                     :: i,j,k,l,alloc_status,minj,npoints,ai
     logical                     :: data_avail,rst,shift2zero,stream
-    real(DEVDP)                 :: minenergy,weight,deftemperature
+    real(DEVDP)                 :: minenergy,weight,deftemperature,maxene,relative_energy
     ! --------------------------------------------------------------------------
 
     ! employed in weights by Boltzmann
@@ -293,6 +296,11 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
             write(DEV_OUT,400) sets(i)%temperature
         else
             write(DEV_OUT,405) sets(i)%temperature
+        end if
+
+        maxene = -1.0d0
+        if( prmfile_get_real8_by_key(fin,'maxene',maxene) ) then
+            write(DEV_OUT,410) maxene
         end if
 
         ! get name of initial driving profile
@@ -587,6 +595,19 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
             end if
         end if
 
+        ! Apply the cutoff after all weight updates. Use the current minimum
+        ! so the relative energy is independent of the shift2zero setting.
+        if( (maxene .ge. 0.0d0) .and. (minj .gt. 0) ) then
+            write(DEV_OUT,*)
+            write(DEV_OUT,310)
+            do j=1,sets(i)%ngeos
+                if( .not. sets(i)%geo(j)%trg_ene_loaded ) cycle
+                relative_energy = sets(i)%geo(j)%trg_energy - sets(i)%geo(minj)%trg_energy
+                if( relative_energy .gt. maxene ) sets(i)%geo(j)%weight = 0.0d0
+                write(DEV_OUT,315) j,relative_energy,sets(i)%geo(j)%weight
+            end do
+        end if
+
         i = i + 1
 
         rst = prmfile_next_section(fin)
@@ -629,6 +650,7 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
 
 400 format('Temperature (temperature)               = ',F20.2)
 405 format('Temperature (temperature)               = ',F20.2,'          (default)')
+410 format('Maximum relative energy (maxene)        = ',F20.6)
 
 110 format('Do not calculate frequencies (nofreq)   = ',a12)
 115 format('Do not calculate frequencies (nofreq)   = ',a12,'                  (default)')
@@ -637,6 +659,8 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
 300 format('Minimum energy point #',I5.5,' has energy ',F20.4)
 305 format('Subtracting energy of reference states ...')
 308 format('Shifting minimum to zero ...')
+310 format('Point weights after applying maxene',/,'#   ID   Relative energy            Weight')
+315 format(I6,2ES18.8)
 
 end subroutine ffdev_targetset_ctrl
 

@@ -54,7 +54,7 @@ type(TARGETSET),allocatable :: sets(:)  ! all training sets
 
 ! [setup] ----------------------------------------------------------------------
 logical                 :: DoNotCalcFreqs               = .false.   ! do not calculate frequencies when hessian is loaded
-logical                 :: useOptGeometry               = .true.    ! save optimized geometry otherwise use target geometry
+logical                 :: UseOptGeometry               = .true.    ! save optimized geometry otherwise use target geometry
 logical                 :: KeepPtsNames                 = .false.
 logical                 :: SavePts                      = .false.
 character(len=MAX_PATH) :: SavePtsPath                  = 'points'  ! storage for saved points

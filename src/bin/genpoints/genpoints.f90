@@ -41,6 +41,7 @@ program ffdev_genpoints_program
     type(GEOMETRY)          :: geo
     type(GEOMETRY)          :: optgeo
     integer, allocatable    :: scan_indices(:)
+    integer(int64)          :: base_count, sibling_count, failed_count, excluded_count
     integer                 :: idx
     ! --------------------------------------------------------------------------
 
@@ -157,17 +158,27 @@ program ffdev_genpoints_program
 
     ! --------------------------------------------------------------------------
 
+    failed_count = count(.not. Points%optimized,kind=int64)
+    excluded_count = 0
+    sibling_count = 0
     if( PerturbSiblings ) then
         write(DEV_OUT,*)
         call ffdev_utils_heading(DEV_OUT,'Perturb sibling torsions', ':')
 
-        call genpoints_perturb_siblings(scan_indices)
+        call genpoints_perturb_siblings(scan_indices,sibling_count)
     end if
 
     ! --------------------------------------------------------------------------
     write(DEV_OUT,*)
     call ffdev_utils_heading(DEV_OUT,'Finalize', ':')
     call genpoints_save_points(optgeo)
+
+    write(DEV_OUT,'(a,i0)') 'Number of base points               = ',base_count
+    write(DEV_OUT,'(a,i0)') 'Number of sibling perturbations     = ',sibling_count
+    write(DEV_OUT,'(a,i0)') 'Number of generated points          = ',base_count + sibling_count
+    write(DEV_OUT,'(a,i0)') 'Number of failed optimizations      = ',failed_count
+    write(DEV_OUT,'(a,i0)') 'Number of points above maxenergy    = ',excluded_count
+
     deallocate(Points,InputRestraints)
     call ffdev_geometry_destroy(optgeo)
     call ffdev_geometry_destroy(geo)
@@ -550,19 +561,45 @@ subroutine genpoints_select_siblings(groups,selected)
 end subroutine genpoints_select_siblings
 
 !===============================================================================
+! function above_energy_limit
+!
+! Return true if the optimized energy exceeds the allowed increase over
+! the minimum of the converged base points. A negative limit disables filtering.
+!===============================================================================
 
-subroutine genpoints_perturb_point(tmpgeo,i,scanned,selected,converged)
+logical function above_energy_limit(energy)
+
+    implicit none
+    real(DEVDP),intent(in) :: energy
+    ! --------------------------------------------------------------------------
+
+    above_energy_limit = MaxEnergy >= 0.0_DEVDP .and. energy - MinOptEnergy > MaxEnergy
+
+end function above_energy_limit
+
+!===============================================================================
+! subroutine genpoints_perturb_point
+!
+! Optimize all sign combinations of selected sibling torsions for base point i.
+! tmpgeo holds the working geometry and scanned lists the scan restraints.
+! converged counts successes for this order and saved counts written siblings.
+!===============================================================================
+
+subroutine genpoints_perturb_point(tmpgeo,i,scanned,selected,converged,saved)
 
     use ffdev_geoopt
 
     implicit none
     type(GEOMETRY), intent(inout) :: tmpgeo
     integer, intent(in) :: i, scanned(:), selected(:)
-    integer(int64), intent(inout) :: converged
+    integer(int64), intent(inout) :: converged, saved
+    ! -------------------------------------------
     integer(int64) :: mask
     integer :: j, order
     real(DEVDP) :: angle(size(selected)), delta(size(selected)), target
     character(len=size(selected)) :: signs
+
+    ! --------------------------------------------------------------------------
 
     order = size(selected)
     call random_number(delta)
@@ -590,19 +627,35 @@ subroutine genpoints_perturb_point(tmpgeo,i,scanned,selected,converged)
             write(DEV_OUT,'(a)') 'Skipping failed perturbation.'
             cycle
         end if
+        converged = converged + 1
+
+        ! Test each sibling independently, even if its parent exceeds the limit.
+        if( above_energy_limit(tmpgeo%total_ene) ) then
+            excluded_count = excluded_count + 1
+            cycle
+        end if
         call ffdev_restraints_get_values(tmpgeo)
         call ffdev_geometry_write_optpts(tmpgeo,DEV_TRAJ)
-        converged = converged + 1
+        saved = saved + 1
     end do
 
 end subroutine genpoints_perturb_point
 
 !===============================================================================
+! subroutine genpoints_perturb_siblings
+!
+! Generate sibling perturbations for optimized base points.
+!
+! scanned - indices of scanned restraints
+! saved   - number of sibling points written across all perturbation orders
+!===============================================================================
 
-subroutine genpoints_perturb_siblings(scanned)
+subroutine genpoints_perturb_siblings(scanned,saved)
 
     implicit none
-    integer, intent(in) :: scanned(:)
+    integer,intent(in)         :: scanned(:)
+    integer(int64),intent(out) :: saved
+    ! -------------------------------------------
     type(GENSIBLINGGROUP) :: groups(size(scanned))
     type(GEOMETRY) :: tmpgeo
     integer, allocatable :: selected(:)
@@ -610,6 +663,8 @@ subroutine genpoints_perturb_siblings(scanned)
     integer(int64) :: attempts, total, converged
     character(len=MAX_PATH) :: filename
 
+    ! --------------------------------------------------------------------------
+    saved = 0
     call genpoints_detect_siblings(scanned,groups,ng)
     if( ng == 0 ) then
         write(DEV_OUT,'(a)') 'WARNING: No eligible sibling torsions.'
@@ -638,18 +693,24 @@ subroutine genpoints_perturb_siblings(scanned)
         do i=1,NPoints
             if( .not. Points(i)%optimized ) cycle
             call genpoints_select_siblings(groups(:ng),selected)
-            call genpoints_perturb_point(tmpgeo,i,scanned,selected,converged)
+            call genpoints_perturb_point(tmpgeo,i,scanned,selected,converged,saved)
         end do
         close(DEV_TRAJ)
         deallocate(selected)
         call ffdev_geometry_destroy(tmpgeo)
         attempts = count(Points%optimized,kind=int64)*2_int64**order
+        failed_count = failed_count + attempts - converged
         write(DEV_OUT,'(a,i0,a,i0,a,i0,a,i0)') 'Order ',order,' attempted = ',attempts, &
                                               ' converged = ',converged,' failed = ',attempts-converged
     end do
 
 end subroutine genpoints_perturb_siblings
 
+!===============================================================================
+! subroutine genpoints_save_points
+!
+! Use working geometry optgeo to write retained base points, their energy
+! profile and the minimum geometry. Count written and excluded base points.
 !===============================================================================
 
 subroutine genpoints_save_points(optgeo)
@@ -664,15 +725,20 @@ subroutine genpoints_save_points(optgeo)
     filename = GenOutName
     if( PerturbSiblings ) filename = genpoints_filename(0)
     write(DEV_OUT,'(a,a)') 'File name with generated points     = ',trim(filename)
-    write(DEV_OUT,'(a,i0)') 'Number of generated points          = ',count(Points%optimized)
     write(DEV_OUT,'(a,a)') 'File name with global minimum point = ',trim(GenFinName)
 
     write(DEV_OUT,'(a,a)') 'File name with energy profile       = ',trim(GenENEName)
 
+    base_count = 0
     call ffdev_utils_open(DEV_TRAJ,filename,'U')
     call ffdev_utils_open(DEV_OTRAJ,GenENEName,'R')
     do i=1,NPoints
         if( .not. Points(i)%optimized ) cycle
+        if( above_energy_limit(Points(i)%energy) ) then
+            excluded_count = excluded_count + 1
+            cycle
+        end if
+        base_count = base_count + 1
         write(optgeo%title,'(a,i0)') 'Point ',i
         optgeo%crd = Points(i)%crd
         optgeo%total_ene = Points(i)%energy

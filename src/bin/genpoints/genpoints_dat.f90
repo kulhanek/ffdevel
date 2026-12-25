@@ -42,6 +42,7 @@ integer         :: GeneratorMethod      = GENPOINTS_SYSTEMATIC_METHOD   ! (metho
 logical         :: PerturbSiblings      = .false.                       ! (siblings)
 real(DEVDP)     :: BasePerturbation     = 20.0d0                        ! (basepert)
 real(DEVDP)     :: RandomPerturbation   = 10.0d0                        ! (rndpert)
+real(DEVDP)     :: MaxEnergy            = -1.0d0                        ! (maxene) negative disables filtering
 
 ! === [systematic] =============================================================
 integer         :: NumOf1DPoints        = 18        ! (nsteps)

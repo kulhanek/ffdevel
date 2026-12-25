@@ -88,6 +88,7 @@ subroutine ffdev_genpoints_ctrl_points(fin)
     call ffdev_ctrl_read_logical(fin,'Perturb sibling torsions (siblings)',PerturbSiblings)
     call ffdev_ctrl_read_real8(fin,'Base perturbation (basepert)',BasePerturbation,'F16.1')
     call ffdev_ctrl_read_real8(fin,'Random perturbation (rndpert)',RandomPerturbation,'F16.1')
+    call ffdev_ctrl_read_real8(fin,'Maximum energy above base minimum (maxene)',MaxEnergy,'F16.1')
     if( .not. found ) return
 
     select case(GeneratorMethod)
