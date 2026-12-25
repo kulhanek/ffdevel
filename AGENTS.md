@@ -1,75 +1,134 @@
-# FFDevel code formatting
+# FFDevel code formatting and development guidelines
 
-Use the conventions in `src/lib/ffdevel` for new code. When editing existing
-files, follow the surrounding style where conventions vary. Preserve license
-headers and keep formatting changes local to the code you touch.
+## General conventions
 
-## Free-form Fortran (.f90 and .F90)
+- Follow the conventions established in the `src` directory when writing new code.
+- When modifying existing files, follow the surrounding coding style where conventions vary.
+- Preserve existing license headers.
+- Keep formatting changes local to the code being modified. Avoid unrelated reformatting.
 
-- Use four spaces per indentation level and avoid tabs. Keep lines within
-  132 columns. Wrap long expressions with a trailing `&` and align continued
-  terms or arguments with the first line.
-- Start module statements, module-level declarations, `contains`, and procedure
-  headers at column one. Indent procedure bodies, derived type components,
-  and nested blocks by one level each. Align closing statements with their
-  opening statements. Include the procedure name in `end subroutine` and
-  `end function`.
-- Use lowercase keywords and lowercase names with underscores for most
-  variables and procedures. Follow the local `ffdev_` prefix for library
-  modules and procedures. Preserve uppercase names for types and constants
-  such as `GEOMETRY`, `DEVDP`, and `DEV_ERR`.
-- Introduce each procedure with its name between two lines of `! ===...`
-  matching the file's existing banners. Use brief `! ` comments and blank
-  lines to separate logical steps.
-- Group `use` statements before `implicit none`. Declare arguments first,
-  then locals. Separate these groups with a short dashed comment and put
-  a longer dashed comment before executable statements.
-- Align `::`, names, and trailing comments within each declaration group.
-  Keep attributes and array bounds compact, as in `real(DEVDP),allocatable`
-  and `rows(:,:)`. Preserve older declaration layouts in existing routines.
-- Space assignments as in `energy = 0.0d0`. Keep calls, subscripts, and
-  component access compact, as in `call ffdev_energy_bonds(top,geo)`.
-- Follow the common forms `if( i .gt. 0 ) then`, `do i=1,n`, `end if`, and
-  `end do`. Keep local variants such as `endif` consistent within a routine.
+## Code readability and documentation
+
+- All generated Fortran and C++ source code must be easily readable, understandable, and maintainable by humans.
+- Prefer clear and straightforward implementations over unnecessarily complex or excessively compact code.
+- Use descriptive names for variables, procedures, functions, and classes.
+- Document the purpose and functionality of every procedure and function in its header, including the meaning of its arguments and return value, where applicable.
+- Divide longer procedures and functions into logical blocks, each introduced by a brief comment summarizing its purpose.
+- Use comments to explain non-obvious algorithms, mathematical expressions, assumptions, and implementation decisions rather than merely restating the code.
+- Keep documentation and comments consistent with the implementation.
+
+## Free-form Fortran (`.f90` and `.F90`)
+
+### Indentation and layout
+
+- Use four spaces per indentation level. Do not use tabs.
+- Keep lines within 132 columns.
+- Wrap long expressions and argument lists using a trailing `&`. Align continuation lines with the corresponding terms or arguments on the first line.
+- Start module statements, module-level declarations, `contains` statements, and procedure headers at column one.
+- Indent procedure bodies, derived type components, and nested blocks by one level each.
+- Align closing statements with their corresponding opening statements.
+- Always include the procedure name in `end subroutine` and `end function` statements.
+
+### Naming conventions
+
+- Use lowercase Fortran keywords.
+- Use lowercase names with underscores for most variables, procedures, and functions.
+- Follow the established `ffdev_` prefix convention for library modules.
+- Prefix the names of public procedures and functions with the full name of their parent module.
+- Private or internal procedures and functions do not necessarily need to follow the module-prefix convention.
+- Preserve uppercase names for derived types and constants, such as `GEOMETRY`, `DEVDP`, and `DEV_ERR`.
+
+### Declarations
+
+- Declare all variables explicitly.
+- Require `implicit none`, either at the module level or locally within standalone procedures and functions.
+- Place `use` statements before `implicit none`.
+- Declare dummy arguments first, followed by local variables.
+- Separate argument declarations from local variable declarations using a short dashed comment line.
+- Separate declarations from executable statements using a longer dashed comment line.
+- Explicitly specify the intent of all dummy arguments in newly written procedures and functions using `intent(in)`, `intent(out)`, or `intent(inout)`, as appropriate.
+- Align `::`, variable names, and trailing comments within each declaration group.
+- Keep declaration attributes and array bounds compact, as in `real(DEVDP),allocatable` and `rows(:,:)`.
+- Preserve existing declaration layouts when modifying older routines unless a change is necessary for readability or correctness.
+
+### Procedures and documentation
+
+- Introduce each procedure or function with a documentation header enclosed between two `! ===...` comment lines, matching the existing banners in the file.
+- Include the procedure or function name and a concise description of its functionality in the header.
+- Document the meaning of its arguments and, for functions, the returned value.
+- Use brief `! ` comments and blank lines to separate logical steps within procedure bodies.
+- Provide additional documentation for complex algorithms and numerical methods where necessary.
+
+### Expressions and control statements
+
+- Use spaces around assignment operators, as in `energy = 0.0d0`.
+- Keep procedure calls, array subscripts, and derived type component access compact, as in `call ffdev_energy_bonds(top,geo)`.
+- Follow the established formatting of control statements:
+  - `if( i .gt. 0 ) then`
+  - `do i=1,n`
+  - `end if`
+  - `end do`
+- Preserve local variants, such as `endif`, when modifying existing routines. Maintain consistency within each routine.
 
 ### Procedure example
 
 ```fortran
+module ffdev_math
+contains
+
 ! ==============================================================================
-! subroutine ffdev_example_sum
+! subroutine ffdev_math_example_sum
+!
+! Calculate the sum of all elements in an array.
+!
+! values - input array of real values
+! total  - calculated sum of the array elements
 ! ==============================================================================
 
-subroutine ffdev_example_sum(values,total)
+subroutine ffdev_math_example_sum(values,total)
 
     use ffdev_sizes
 
     implicit none
-    real(DEVDP)     :: values(:)
-    real(DEVDP)     :: total
+    real(DEVDP),intent(in)  :: values(:)
+    real(DEVDP),intent(out) :: total
     ! -------------------------------------------
-    integer         :: i
+    integer                 :: i
     ! --------------------------------------------------------------------------
 
+    ! Initialize the accumulator.
     total = 0.0d0
+
+    ! Accumulate individual array elements.
     do i=1,size(values)
         total = total + values(i)
     end do
 
-end subroutine ffdev_example_sum
+end subroutine ffdev_math_example_sum
+
+! ------------------------------------------------------------------------------
+end module ffdev_math
 ```
 
 ## C++ optimizer wrappers
 
-Follow `src/lib/ffdevel/optimizers/shark-ml1.cpp`. Use four-space indentation,
-put function opening braces on their own lines, and keep control block opening
-braces on the control statement line. Separate functions with the existing
-dashed `//` comment lines.
+Follow the coding conventions established in `src/lib/ffdevel/optimizers/shark-ml1.cpp`.
+
+- Use four spaces per indentation level. Do not use tabs.
+- Place function opening braces on their own lines.
+- Place control-block opening braces on the same line as the corresponding control statement.
+- Separate functions using the established dashed `//` comment lines.
+- Document the purpose, arguments, and return values of functions.
+- Use brief comments to identify logical blocks within longer functions.
+- Maintain consistency with the existing optimizer wrappers.
 
 ## Regression tests
 
-Keep regression tests under `share/ffdevel/tests/02.regressions/`, grouped
-by program. The `siapoints` regression tests are in
-`share/ffdevel/tests/02.regressions/siapoints/`.
+- Store regression tests under `share/ffdevel/tests/02.regressions/`.
+- Organize regression tests into subdirectories according to the program being tested.
+- Follow the structure and conventions of existing regression tests.
+- Add or update relevant regression tests when introducing new functionality or fixing bugs.
+- Ensure that regression tests are reproducible and that their expected results are clearly defined.
+- Do not modify reference results merely to make a failing regression test pass. Changes to reference results must be justified by intentional changes in program behavior.
 
-- `siapoints.py` tests point selection and output formats.
-- `sia_geometry.f90` tests the geometry calculations used in SIA.
+For example, regression tests for the `siapoints` program are located in `share/ffdevel/tests/02.regressions/siapoints/`.
