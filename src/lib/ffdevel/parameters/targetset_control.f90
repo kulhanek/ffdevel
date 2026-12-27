@@ -600,12 +600,21 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
         if( (maxene .ge. 0.0d0) .and. (minj .gt. 0) ) then
             write(DEV_OUT,*)
             write(DEV_OUT,310)
+            write(DEV_OUT,312)
+            write(DEV_OUT,313)
+            k=0
             do j=1,sets(i)%ngeos
                 if( .not. sets(i)%geo(j)%trg_ene_loaded ) cycle
                 relative_energy = sets(i)%geo(j)%trg_energy - sets(i)%geo(minj)%trg_energy
-                if( relative_energy .gt. maxene ) sets(i)%geo(j)%weight = 0.0d0
-                write(DEV_OUT,315) j,relative_energy,sets(i)%geo(j)%weight
+                if( relative_energy .gt. maxene ) then
+                    sets(i)%geo(j)%weight = 0.0d0
+                    write(DEV_OUT,315) j,relative_energy,sets(i)%geo(j)%weight
+                    k = k + 1
+                end if
             end do
+            write(DEV_OUT,313)
+            write(DEV_OUT,*)
+            write(DEV_OUT,316) k 
         end if
 
         i = i + 1
@@ -659,8 +668,12 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
 300 format('Minimum energy point #',I5.5,' has energy ',F20.4)
 305 format('Subtracting energy of reference states ...')
 308 format('Shifting minimum to zero ...')
-310 format('Point weights after applying maxene',/,'#   ID   Relative energy            Weight')
-315 format(I6,2ES18.8)
+
+310 format('# maxene filter')
+312 format('#   ID Weight    Rel. energy')
+313 format('# ---- ------ --------------')
+315 format(I6,1X,F6.3,1X,E14.6)
+316 format('Number of exluded points: ',I6) 
 
 end subroutine ffdev_targetset_ctrl
 
