@@ -171,6 +171,7 @@ subroutine ffdev_err_ihess_error(err_item)
             ihess_bse = 0.0
 
             do s=1,nsets
+                if( .not. err_item%is_set_selected(s) ) cycle
                 do j=1,sets(s)%ngeos
                     if( .not. sets(s)%geo(j)%trg_ihess_loaded ) cycle
 
@@ -197,6 +198,7 @@ subroutine ffdev_err_ihess_error(err_item)
             ihess_ase = 0.0
 
             do s=1,nsets
+                if( .not. err_item%is_set_selected(s) ) cycle
                 do j=1,sets(s)%ngeos
                     associate(g => sets(s)%geo(j))
                         if( .not. g%trg_ihess_loaded ) cycle

@@ -183,6 +183,7 @@ subroutine ffdev_err_energy_error(err_item)
     totw = 0
 
     do i=1,nsets
+        if( .not. err_item%is_set_selected(i) ) cycle
         ! use only sets, which can provide reliable energy
         if( .not. ( sets(i)%nrefs .ge. 1 ) ) cycle
         if( sets(i)%isref ) cycle
@@ -233,6 +234,7 @@ subroutine ffdev_err_energy_summary(err_item)
 
     printsum = .false.
     do i=1,nsets
+        if( .not. err_item%is_set_selected(i) ) cycle
         do j=1,sets(i)%ngeos
             if( sets(i)%geo(j)%trg_ene_loaded .and. (sets(i)%isref .eqv. .false.) ) then
                 printsum = .true.
@@ -258,6 +260,7 @@ subroutine ffdev_err_energy_summary(err_item)
     maxerr = 0.0d0
 
     do i=1,nsets
+        if( .not. err_item%is_set_selected(i) ) cycle
         ! use only sets, which can provide reliable energy
         if( .not. ( sets(i)%nrefs .ge. 1 ) ) cycle
 
@@ -394,6 +397,7 @@ subroutine energy_sia(err_item)
     allocate(grad(n),refgrad(n))
     totw = 0.0d0
     observations: do i=1,nsets
+        if( .not. err_item%is_set_selected(i) ) cycle
         if( size(sia%ids) == 0 ) exit
         if( sets(i)%nrefs < 1 .or. sets(i)%isref ) cycle
         need_refs = .true.

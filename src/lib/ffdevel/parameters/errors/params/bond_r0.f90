@@ -124,6 +124,7 @@ subroutine ffdev_err_bond_r0_error(err_item)
     totw = 0
 
     do i=1,nsets
+        if( .not. err_item%is_set_selected(i) ) cycle
         do q=1,sets(i)%top%nbonds
 
             if( err_item%OnlyFFOpt ) then

@@ -122,6 +122,7 @@ subroutine ffdev_err_impropers_error(err_item)
     totw = 0
 
     do i=1,nsets
+        if( .not. err_item%is_set_selected(i) ) cycle
         do q=1,sets(i)%top%nimpropers
             if( err_item%OnlyFFOpt ) then
                 if( .not. sets(i)%top%improper_types(sets(i)%top%impropers(q)%dt)%ffoptactive ) cycle

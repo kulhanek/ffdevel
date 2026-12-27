@@ -83,6 +83,7 @@ subroutine ffdev_err_mue_error(err_item)
     err_item%RepValue = 0.0d0
 
     do i=1,nsets
+        if( .not. err_item%is_set_selected(i) ) cycle
         ! use only sets, which can provide reliable energy
         if( .not. ( sets(i)%nrefs .ge. 1 ) ) cycle
 

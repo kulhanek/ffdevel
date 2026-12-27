@@ -112,6 +112,7 @@ subroutine evaluate_pacpnl(err_item,print_rows)
     tote = 0.0d0
     totw = 0.0d0
     do i=1,nsets
+        if( .not. err_item%is_set_selected(i) ) cycle
         if( sets(i)%top%natoms <= 0 ) cycle
         do j=1,sets(i)%ngeos
             associate(top => sets(i)%top, geo => sets(i)%geo(j))

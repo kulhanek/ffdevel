@@ -75,6 +75,7 @@ subroutine ffdev_err_dihedrals_error(err_item)
     totw = 0
 
     do i=1,nsets
+        if( .not. err_item%is_set_selected(i) ) cycle
         do q=1,sets(i)%top%ndihedrals
             if( err_item%OnlyFFOpt ) then
                 if( .not. sets(i)%top%dihedral_types(sets(i)%top%dihedrals(q)%dt)%ffoptactive ) cycle

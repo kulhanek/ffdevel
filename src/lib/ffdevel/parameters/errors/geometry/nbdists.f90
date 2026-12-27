@@ -134,6 +134,7 @@ subroutine ffdev_err_nbdists_error(err_item)
     num = 0
 
     do i=1,nsets
+        if( .not. err_item%is_set_selected(i) ) cycle
         do j=1,sets(i)%ngeos
 
             if( (.not. (sets(i)%geo(j)%trg_crd_optimized .and. sets(i)%top%nfragments .gt. 1) ) &

@@ -125,6 +125,7 @@ subroutine ffdev_err_angles_error(err_item)
     totw = 0
 
     do i=1,nsets
+        if( .not. err_item%is_set_selected(i) ) cycle
         do q=1,sets(i)%top%nangles
             if( err_item%OnlyFFOpt ) then
                 if( .not. sets(i)%top%angle_types(sets(i)%top%angles(q)%at)%ffoptactive ) cycle

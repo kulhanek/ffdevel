@@ -43,7 +43,7 @@ type ErrorFceType
     logical                     :: OnlyFFOpt    ! consider items that are related to optimized parameters
     real(DEVDP)                 :: ScaleFac     ! scale factor
     real(DEVDP)                 :: Weight       ! weight of error function
-
+    logical,allocatable         :: SetMask(:)   ! global target set indices, unallocated selects all
 
     ! calculated
     type(SIA_BLOCK)             :: SIAInfo      ! compact sensitivity rows for the current summary
@@ -59,6 +59,7 @@ type ErrorFceType
         procedure               :: init_errfce
         procedure               :: load_errfce
         procedure               :: set_title_errfce
+        procedure               :: is_set_selected
         procedure               :: is_required
         procedure               :: setup_domains_errfce
         procedure               :: calc_errfce
@@ -113,6 +114,7 @@ subroutine init_errfce(err_item)
     class(ErrorFceType)    :: err_item
     ! --------------------------------------------------------------------------
 
+    if( allocated(err_item%SetMask) ) deallocate(err_item%SetMask)
     err_item%Title          = ''
 
     err_item%Enabled        = .false.
@@ -130,11 +132,32 @@ subroutine init_errfce(err_item)
 end subroutine init_errfce
 
 !===============================================================================
+! function is_set_selected
+!
+! Return whether the penalty err_item includes global target set index iset.
+!===============================================================================
+
+logical function is_set_selected(err_item,iset)
+
+    implicit none
+    class(ErrorFceType),intent(in) :: err_item
+    integer,intent(in)             :: iset
+    ! --------------------------------------------------------------------------
+
+    is_set_selected = .true.
+    if( allocated(err_item%SetMask) ) is_set_selected = err_item%SetMask(iset)
+
+end function is_set_selected
+
+!===============================================================================
 ! Subroutine:  load_errfce
+!
+! Read common penalty settings for err_item from the current section of fin.
 !===============================================================================
 
 subroutine load_errfce(err_item,fin)
 
+    use ffdev_targetset_dat, only: sets,nsets
     use prmfile
     use ffdev_utils
 
@@ -143,6 +166,8 @@ subroutine load_errfce(err_item,fin)
     type(PRMFILE_TYPE)  :: fin
     ! --------------------------------------------
     character(MAX_TITLE)        :: mode
+    character(PRMFILE_MAX_PATH) :: field
+    integer                     :: i,iset
     ! --------------------------------------------------------------------------
 
     ! load setup
@@ -204,6 +229,43 @@ subroutine load_errfce(err_item,fin)
         write(DEV_OUT,140) prmfile_onoff(err_item%OnlyFFOpt)
     else
         write(DEV_OUT,145) prmfile_onoff(err_item%OnlyFFOpt)
+    end if
+
+    ! Resolve target names once, retaining global indices for references and SIA.
+    if( allocated(err_item%SetMask) ) deallocate(err_item%SetMask)
+    if( prmfile_init_field_by_key(fin,'sets') ) then
+        select type(err_item)
+            class is(RegularizationType)
+                call ffdev_utils_exit(DEV_ERR,1,'The sets keyword is not supported for regularization!')
+        end select
+
+        ! A bare key can leave the field reader positioned on its last character.
+        if( len_trim(fin%CurrentLine%Text) .le. len('sets') ) then
+            call ffdev_utils_exit(DEV_ERR,1,'The sets keyword requires target set names!')
+        end if
+        allocate(err_item%SetMask(nsets))
+        err_item%SetMask = .false.
+        do while( prmfile_get_field_by_key(fin,field) )
+            iset = 0
+            do i=1,nsets
+                if( len_trim(sets(i)%name) .eq. 0 ) cycle
+                if( trim(sets(i)%name) .ne. trim(field) ) cycle
+                if( iset .ne. 0 ) call ffdev_utils_exit(DEV_ERR,1,'Ambiguous target set name: '//trim(field))
+                iset = i
+            end do
+            if( iset .eq. 0 ) call ffdev_utils_exit(DEV_ERR,1,'Unknown target set name: '//trim(field))
+            if( err_item%SetMask(iset) ) call ffdev_utils_exit(DEV_ERR,1,'Repeated target set name: '//trim(field))
+            err_item%SetMask(iset) = .true.
+        end do
+        if( .not. any(err_item%SetMask) ) call ffdev_utils_exit(DEV_ERR,1,'The sets keyword requires target set names!')
+
+        write(DEV_OUT,'(a)',advance='no') 'Target sets (sets)                     ='
+        do i=1,nsets
+            if( err_item%SetMask(i) ) write(DEV_OUT,'(1x,a)',advance='no') trim(sets(i)%name)
+        end do
+        write(DEV_OUT,*)
+    else
+        write(DEV_OUT,'(a)') 'Target sets (sets)                     =          all                  (default)'
     end if
 
 110  format ('Error enabled (enabled)                = ',a12)

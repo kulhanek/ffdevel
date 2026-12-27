@@ -449,6 +449,7 @@ subroutine ffdev_errors_summary(logmode)
     printflag = .false.
     do i=1,nsets
         do k=1,NumOfErrorFces
+            if( .not. ErrorFceList(k)%ErrFce%is_set_selected(i) ) cycle
             printsum = .false.
             call ErrorFceList(k)%ErrFce%print_set_summary_errfce(sets(i),printsum)
             printflag = printflag .or. printsum
@@ -461,6 +462,7 @@ subroutine ffdev_errors_summary(logmode)
 
         do i=1,nsets
             do k=1,NumOfErrorFces
+                if( .not. ErrorFceList(k)%ErrFce%is_set_selected(i) ) cycle
                 printsum = .false.
                 call ErrorFceList(k)%ErrFce%print_set_summary_errfce(sets(i),printsum)
                 if( .not. printsum ) cycle
@@ -478,6 +480,7 @@ subroutine ffdev_errors_summary(logmode)
     do i=1,nsets
         do j=1,sets(i)%ngeos
             do k=1,NumOfErrorFces
+                if( .not. ErrorFceList(k)%ErrFce%is_set_selected(i) ) cycle
                 printsum = .false.
                 call ErrorFceList(k)%ErrFce%print_pts_summary_errfce(sets(i)%top,sets(i)%geo(j),printsum)
                 printflag = printflag .or. printsum
@@ -494,6 +497,7 @@ subroutine ffdev_errors_summary(logmode)
 
                 printflag = .false.
                 do k=1,NumOfErrorFces
+                    if( .not. ErrorFceList(k)%ErrFce%is_set_selected(i) ) cycle
                     printsum = .false.
                     call ErrorFceList(k)%ErrFce%print_pts_summary_errfce(sets(i)%top,sets(i)%geo(j),printsum)
                     printflag = printflag .or. printsum
@@ -505,6 +509,7 @@ subroutine ffdev_errors_summary(logmode)
                 write(DEV_OUT,6) i,j
 
                 do k=1,NumOfErrorFces
+                    if( .not. ErrorFceList(k)%ErrFce%is_set_selected(i) ) cycle
                     printsum = .true.
                     call ErrorFceList(k)%ErrFce%print_pts_summary_errfce(sets(i)%top,sets(i)%geo(j),printsum)
                 end do

@@ -240,7 +240,10 @@ subroutine ffdev_err_cvpgrad_error(err_item)
     implicit none
     class(TypeEFTCVpGrad) :: err_item
 
-    call ffdev_err_cvpgrad_evaluate(err_item%RepValue,.false.,err_item%generalized)
+    real(DEVDP)           :: value
+
+    call ffdev_err_cvpgrad_evaluate(err_item,value,.false.)
+    err_item%RepValue = value
 
 end subroutine ffdev_err_cvpgrad_error
 
@@ -253,7 +256,7 @@ subroutine ffdev_err_cvpgrad_summary(err_item)
     real(DEVDP)           :: value
 
     if( .not. err_item%PrintSummary ) return
-    call ffdev_err_cvpgrad_evaluate(value,.true.,err_item%generalized)
+    call ffdev_err_cvpgrad_evaluate(err_item,value,.true.)
 
 end subroutine ffdev_err_cvpgrad_summary
 
@@ -263,22 +266,28 @@ subroutine ffdev_err_cvpgrad_sia(err_item)
     class(TypeEFTCVpGrad) :: err_item
     real(DEVDP)           :: value
 
-    call ffdev_err_cvpgrad_evaluate(value,.false.,err_item%generalized,.true., &
-                                    err_item%PrintSIAMatrix,err_item%SIAInfo)
+    call ffdev_err_cvpgrad_evaluate(err_item,value,.false.,.true.)
 
 end subroutine ffdev_err_cvpgrad_sia
 
 ! ==============================================================================
+! subroutine ffdev_err_cvpgrad_evaluate
+!
+! Compute the selected gradient error value for err_item. Print rows when
+! printsum is true and populate err_item%SIAInfo when analyze is true.
+! ==============================================================================
 
-subroutine ffdev_err_cvpgrad_evaluate(value,printsum,generalized,analyze,print_matrix,summary)
+subroutine ffdev_err_cvpgrad_evaluate(err_item,value,printsum,analyze)
 
     use ffdev_targetset_dat, only: sets,nsets
 
     implicit none
-    real(DEVDP),intent(out) :: value
-    logical,intent(in)      :: printsum,generalized
-    logical,optional,intent(in) :: analyze,print_matrix
-    type(SIA_BLOCK),optional,intent(out) :: summary
+    class(TypeEFTCVpGrad),intent(inout) :: err_item
+    real(DEVDP),intent(out)             :: value
+    logical,intent(in)                  :: printsum
+    logical,optional,intent(in)         :: analyze
+    ! -------------------------------------------
+    logical :: generalized
     type(SIA_TYPE) :: sia
     real(DEVDP),allocatable :: transform(:,:)
     logical :: do_sia,valid
@@ -286,6 +295,9 @@ subroutine ffdev_err_cvpgrad_evaluate(value,printsum,generalized,analyze,print_m
     integer                 :: i,j,n,count,missing,failed,undefined
     real(DEVDP)             :: mm,qm,diff
 
+    ! --------------------------------------------------------------------------
+
+    generalized = err_item%generalized
     value = 0.0d0
     do_sia = .false.
     if( present(analyze) ) do_sia = analyze
@@ -308,6 +320,7 @@ subroutine ffdev_err_cvpgrad_evaluate(value,printsum,generalized,analyze,print_m
     end if
 
     do i=1,nsets
+        if( .not. err_item%is_set_selected(i) ) cycle
         if( sets(i)%top%natoms <= 1 ) cycle
         do j=1,sets(i)%ngeos
             associate(geo => sets(i)%geo(j))
@@ -373,9 +386,11 @@ subroutine ffdev_err_cvpgrad_evaluate(value,printsum,generalized,analyze,print_m
 
     if( do_sia ) then
         if( generalized ) then
-            call ffdev_sia_report(sia,'CVpGrad (generalized CVs)',real(count,DEVDP),print_matrix,summary)
+            call ffdev_sia_report(sia,'CVpGrad (generalized CVs)',real(count,DEVDP), &
+                                      err_item%PrintSIAMatrix,err_item%SIAInfo)
         else
-            call ffdev_sia_report(sia,'CVpGrad (Cartesian CV basis)',real(count,DEVDP),print_matrix,summary)
+            call ffdev_sia_report(sia,'CVpGrad (Cartesian CV basis)',real(count,DEVDP), &
+                                      err_item%PrintSIAMatrix,err_item%SIAInfo)
         end if
     end if
 

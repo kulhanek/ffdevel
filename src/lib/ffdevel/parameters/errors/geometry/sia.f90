@@ -67,6 +67,7 @@ subroutine ffdev_err_geometry_sia_summary(err_item,observable,bweight,lock,mw,al
     if( local_cache ) allocate(sia_cache(nsets))
     totw = 0.0d0
     do i=1,nsets
+        if( .not. err_item%is_set_selected(i) ) cycle
         if( size(sia%ids) == 0 ) exit
         associate(top => sets(i)%top)
             select case(observable)
