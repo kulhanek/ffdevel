@@ -137,7 +137,7 @@ subroutine ffdev_geoopt_run(fout,top,geo)
     use ffdev_topology
     use ffdev_geometry
     use ffdev_geoopt_al, only: ffdev_geoopt_run_al
-    use ffdev_geoopt_projected, only: ffdev_geoopt_run_projected
+    use ffdev_geoopt_cst_projected, only: ffdev_geoopt_cst_projected_run
 
     implicit none
     integer         :: fout
@@ -152,7 +152,7 @@ subroutine ffdev_geoopt_run(fout,top,geo)
     geo%constraint_failure = ''
     if( RstMode == RSTMODE_CONSTRAINTS .and. geo%nrst > 0 ) then
         if( CstMode == CONSTRAINTS_PC ) then
-            call ffdev_geoopt_run_projected(fout,top,geo)
+            call ffdev_geoopt_cst_projected_run(fout,top,geo)
         else
             call ffdev_geoopt_run_al(fout,top,geo)
         end if

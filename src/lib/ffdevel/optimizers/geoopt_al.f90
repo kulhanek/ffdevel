@@ -95,11 +95,12 @@ subroutine solve_constraints(fout,verbose,top,geo,evals,reason)
     use ffdev_parallel_dat
     use smf_xyzfile, only: write_xyz
 
-    integer         :: fout,evals
-    logical         :: verbose
-    type(TOPOLOGY)  :: top
-    type(GEOMETRY)  :: geo
-    character(*)    :: reason
+    integer,intent(in)           :: fout
+    logical,intent(in)           :: verbose
+    type(TOPOLOGY),intent(inout) :: top
+    type(GEOMETRY),intent(inout) :: geo
+    integer,intent(inout)        :: evals
+    character(*),intent(out)     :: reason
     ! --------------------------------------------
     type(GEOMETRY)          :: trial
     integer                 :: n,m,i,j,k,outer,maxatom,last_sample

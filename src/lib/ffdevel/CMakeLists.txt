@@ -80,7 +80,7 @@ SET(FFDEVEL_SRC
         optimizers/geoopt_control.f90
         optimizers/constraints.f90
         optimizers/constraint_space.f90
-        optimizers/geoopt_projected.f90
+        optimizers/geoopt_cst_projected.f90
         optimizers/geoopt_al.f90
         optimizers/geoopt.f90
 

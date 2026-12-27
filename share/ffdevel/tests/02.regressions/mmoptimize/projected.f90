@@ -4,7 +4,7 @@ program test_projected
     use ffdev_geoopt
     use ffdev_geoopt_dat
     use ffdev_constraint_space
-    use ffdev_geoopt_projected
+    use ffdev_geoopt_cst_projected
 
     implicit none
     type(CV_SPACE)        :: space
@@ -54,8 +54,8 @@ program test_projected
 
     ! Identity transport, with dense inverse BFGS as an independent reference.
     space%rank = 0
-    call ffdev_history_update(hist,space,a,0*a,2*a+b,1d-14)
-    call ffdev_history_update(hist,space,b,0*b,2*b,1d-14)
+    call ffdev_geoopt_cst_projected_history_update(hist,space,a,0*a,2*a+b,1d-14)
+    call ffdev_geoopt_cst_projected_history_update(hist,space,b,0*b,2*b,1d-14)
     if( hist%count /= 2 ) error stop 'positive curvature'
     h = 0.5d0*eye
     do i=1,2
@@ -67,13 +67,13 @@ program test_projected
             h(:,j) = h(:,j)+hist%rho(i)*hist%s(:,i)*hist%s(j,i)
         end do
     end do
-    call ffdev_history_direction(hist,a,p)
+    call ffdev_geoopt_cst_projected_history_direction(hist,a,p)
     if( norm2(p+matmul(h,a)) > 1d-12 ) error stop 'two loop'
-    call ffdev_history_update(hist,space,a,a,0*a,1d-14)
+    call ffdev_geoopt_cst_projected_history_update(hist,space,a,a,0*a,1d-14)
     if( hist%count /= 2 .or. hist%skips /= 1 ) error stop 'bad curvature'
     space%rank = 1
     space%u(:,1) = eye(:,3)
-    call ffdev_history_update(hist,space,eye(:,3),a,pa,1d-14)
+    call ffdev_geoopt_cst_projected_history_update(hist,space,eye(:,3),a,pa,1d-14)
     if( hist%count /= 2 .or. any(hist%s(3,:2) /= 0) .or. any(hist%y(3,:2) /= 0) ) error stop 'transport'
     call circle(.false.)
     call circle(.true.)
@@ -102,7 +102,7 @@ subroutine circle(lbfgs)
     do k=1,120
         if( norm2(gt) < 1d-9 ) exit
         step = -0.5d0*gt
-        if( lbfgs .and. memory%count > 0 ) call ffdev_history_direction(memory,gt,step)
+        if( lbfgs .and. memory%count > 0 ) call ffdev_geoopt_cst_projected_history_direction(memory,gt,step)
         call ffdev_space_project(space,step)
         if( k == 1 ) then
             eps = 1d-5
@@ -119,7 +119,7 @@ subroutine circle(lbfgs)
         x = trial
         gt = [-1d0,0d0]
         call ffdev_space_project(space,gt)
-        if( lbfgs ) call ffdev_history_update(memory,space,step,old,gt,1d-14)
+        if( lbfgs ) call ffdev_geoopt_cst_projected_history_update(memory,space,step,old,gt,1d-14)
     end do
     if( norm2(x-[1d0,0d0]) > 1d-8 .or. norm2(gt) > 1d-9 ) error stop 'circle minimum'
 

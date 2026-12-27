@@ -136,11 +136,12 @@ subroutine ffdev_constraints_run(fout,top,geo,label,solve_constraints)
     interface
         subroutine solve_constraints(fout,verbose,top,geo,evals,reason)
             import TOPOLOGY,GEOMETRY
-            integer         :: fout,evals
-            logical         :: verbose
-            type(TOPOLOGY)  :: top
-            type(GEOMETRY)  :: geo
-            character(*)    :: reason
+            integer,intent(in)           :: fout
+            logical,intent(in)           :: verbose
+            type(TOPOLOGY),intent(inout) :: top
+            type(GEOMETRY),intent(inout) :: geo
+            integer,intent(inout)        :: evals
+            character(*),intent(out)     :: reason
         end subroutine solve_constraints
     end interface
     ! --------------------------------------------
