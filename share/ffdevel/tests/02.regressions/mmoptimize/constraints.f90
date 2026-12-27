@@ -5,7 +5,8 @@ program test_constraints
     use ffdev_topology
     use ffdev_geoopt
     use ffdev_geoopt_dat
-    use ffdev_geoopt_al
+    use ffdev_constraints, only: ffdev_constraints_eval
+    use ffdev_geoopt_cst_al, only: ffdev_geoopt_cst_al_eval
     use ffdev_gradient
     use ffdev_gradient_utils
     use ffdev_sia_dat, only: SIA_TYPE
@@ -77,7 +78,7 @@ program test_constraints
     ! A discontinuous trial is rejected before the physical gradient call.
     g%rst(3)%trg_value = g%rst(3)%value - 3.0d0
     i = evals
-    call ffdev_geoopt_eval_al(top,g,lambda,mu,c,jac,energy,grad,evals,reason,[0.0d0,0.0d0,-3.0d0])
+    call ffdev_geoopt_cst_al_eval(top,g,lambda,mu,c,jac,energy,grad,evals,reason,[0.0d0,0.0d0,-3.0d0])
     if( index(reason,'branch cut') == 0 .or. evals /= i ) error stop 'discontinuous trial'
     print *, 'Maximum Jacobian and AL gradient errors',errj,errg
     if( errj > 1.0d-8 .or. errg > 1.0d-7 ) error stop 'derivatives'
@@ -168,7 +169,7 @@ subroutine evaluate(residual,value)
     real(DEVDP) :: residual(3),value
     ! --------------------------------------------------------------------------
 
-    call ffdev_geoopt_eval_al(top,g,lambda,mu,residual,jac,value,grad,evals,reason)
+    call ffdev_geoopt_cst_al_eval(top,g,lambda,mu,residual,jac,value,grad,evals,reason)
     if( reason /= '' ) error stop 'invalid AL evaluation'
 
 end subroutine evaluate

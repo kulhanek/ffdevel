@@ -136,7 +136,7 @@ subroutine ffdev_geoopt_run(fout,top,geo)
     use ffdev_geoopt_dat
     use ffdev_topology
     use ffdev_geometry
-    use ffdev_geoopt_al, only: ffdev_geoopt_run_al
+    use ffdev_geoopt_cst_al, only: ffdev_geoopt_cst_al_run
     use ffdev_geoopt_cst_projected, only: ffdev_geoopt_cst_projected_run
 
     implicit none
@@ -154,7 +154,7 @@ subroutine ffdev_geoopt_run(fout,top,geo)
         if( CstMode == CONSTRAINTS_PC ) then
             call ffdev_geoopt_cst_projected_run(fout,top,geo)
         else
-            call ffdev_geoopt_run_al(fout,top,geo)
+            call ffdev_geoopt_cst_al_run(fout,top,geo)
         end if
     else
         call opt_legacy(fout,top,geo)
