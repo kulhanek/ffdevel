@@ -599,7 +599,7 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
         ! so the relative energy is independent of the shift2zero setting.
         if( (maxene .ge. 0.0d0) .and. (minj .gt. 0) ) then
             write(DEV_OUT,*)
-            write(DEV_OUT,310)
+            write(DEV_OUT,310) maxene
             write(DEV_OUT,312)
             write(DEV_OUT,313)
             k=0
@@ -608,7 +608,7 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
                 relative_energy = sets(i)%geo(j)%trg_energy - sets(i)%geo(minj)%trg_energy
                 if( relative_energy .gt. maxene ) then
                     sets(i)%geo(j)%weight = 0.0d0
-                    write(DEV_OUT,315) j,relative_energy,sets(i)%geo(j)%weight
+                    write(DEV_OUT,315) j,sets(i)%geo(j)%weight,relative_energy
                     k = k + 1
                 end if
             end do
@@ -669,10 +669,10 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
 305 format('Subtracting energy of reference states ...')
 308 format('Shifting minimum to zero ...')
 
-310 format('# maxene filter')
+310 format('# maxene filter: if rel_ene > ',F10.3,' then weight = 0.0')
 312 format('#   ID Weight    Rel. energy')
 313 format('# ---- ------ --------------')
-315 format(I6,1X,F6.3,1X,E14.6)
+315 format(I6,1X,F6.3,1X,F14.4)
 316 format('Number of exluded points: ',I6) 
 
 end subroutine ffdev_targetset_ctrl
