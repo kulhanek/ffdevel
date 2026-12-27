@@ -1,0 +1,98 @@
+.TH PRESP 1 "" "FFDevel" "User Commands"
+.SH NAME
+presp \- fit restrained atomic charges to electrostatic potentials
+.SH SYNOPSIS
+.B presp
+.RB [ \-O ]
+.BI \-i " input"
+.BI \-e " espot"
+.RB [ \-o " output" ]
+.RB [ \-q " qin" ]
+.RB [ \-t " qout" ]
+.RB [ \-p " punch" ]
+.RB [ \-s " esout" ]
+.SH INPUT
+Set nmol and iwmod in the cntrl namelist.
+Provide one ESP block per molecule in input order, with matching atom counts
+and at least one grid point per block. Use a decimal point in molecular
+weights. The legacy multi-molecule weight field is F10.5.
+For each molecule, supply the weight, title, total charge and atom count,
+then atomic numbers and IVARY values. Positive IVARY links to a one-based
+local atom, zero denotes a free atom and negative values freeze the charge.
+Keep the existing charge-group records and their zero or blank terminators
+after each molecule and, for multiple molecules, after the last local section.
+Local charge groups can use molecule 1 for the current molecule or its actual
+number. Global groups use actual molecule numbers.
+.SH INTERMOLECULAR EQUIVALENCE
+For nmol greater than one the final section contains groups of atoms sharing
+a charge. Each header contains only a positive decimal integer giving the
+number of references. Each subsequent record holds one to eight pairs of
+five-column integers (16I5), molecule first and local atom second, both
+one-based. Supply exactly the declared number of pairs. Blank payload records
+and comments are invalid.
+.PP
+Whitespace-only records, including tabs, are skipped between groups.
+Older versions could silently ignore all groups following a blank header.
+End the section at EOF or with an integer zero followed only by whitespace.
+An empty section is valid. For example, to share atoms 1 and 2 separately
+across three conformations, use
+.PP
+.nf
+    3
+    1    1    2    1    3    1
+
+    3
+    1    2    2    2    3    2
+
+    0
+.fi
+.PP
+Repeated references and singletons have no additional effect. Overlapping
+groups and local IVARY links merge transitively. The first fixed member in
+input order fixes the whole class. Fixed charges must agree within 1e-6 e.
+A free class uses the lowest global atom index as its representative.
+The reported free count precedes total and group charge constraints.
+Identical reduced constraint rows are kept once. Contradictory targets fail,
+allowing half a QOUT unit (0.5e-6 e) per eliminated fixed atom for rounding.
+.SH WEIGHTING
+For molecular weight w and grid size K, alpha multiplies each squared ESP
+residual and beta multiplies the molecular restraint.
+.TP
+.B iwmod=0 (default)
+Use alpha = w squared and beta = 1. Signed finite weights are allowed.
+A single molecule retains legacy unit weight.
+.TP
+.B iwmod=1
+Use alpha = beta = w.
+.TP
+.B iwmod=2
+Use alpha = w K_ref / K and beta = w.
+K_ref = sum(w K) / sum(w) is real and unrounded.
+The total ESP weight matches mode 1. Equal grids give identical objectives.
+Replicating one grid preserves the relative weighting of molecular mean
+squared errors but changes K_ref and hence the balance with restraints.
+.PP
+Modes 1 and 2 require finite nonnegative weights with positive sum.
+A zero-weight conformation may share fitted classes with weighted molecules.
+Free classes without data or restraints are rejected.
+For the hyperbolic restraint the contribution per restrained atom in
+sum-of-squares units is 2 beta qwt (sqrt(q squared + 0.01) minus 0.1).
+Quadratic restraints retain their initial charge references.
+Modes 1 and 2 retain all positive restraint weights, removing the old
+absolute restraint cutoff for mode 1. Uniform positive rescaling preserves
+the mathematical minimiser. Finite precision, the solver diagonal floor
+and SVD rank truncation can limit numerical agreement.
+.SH OUTPUT
+The output and punch statistics use scientific notation.
+Let S (chipot) be the sum of alpha times squared ESP residuals, S0 (ssvpot)
+the sum of alpha times squared reference potentials and W_ESP = sum(alpha K).
+Weighted ESP RMSE replaces the former standard error line and equals
+sqrt(S / W_ESP) in atomic units. In mode 2 this is the square root of the
+weighted mean of the per-molecule mean squared errors.
+Relative RMS is sqrt(S / S0), dimensionless and undefined for zero S0.
+Neither measure includes restraints or a degrees-of-freedom correction.
+Both use all blocks, including squared weights in mode 0.
+With ioutopt=1, esout lists points from all blocks in order. Its header
+contains the total point count, first atomic number and both converted
+weighted sums of squares in scientific notation.
+QOUT retains six decimal places.

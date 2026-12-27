@@ -14,14 +14,19 @@
 
 module resp_state
 
+use iso_fortran_env, only: iostat_end,iostat_eor,error_unit
+use ieee_arithmetic, only: ieee_is_finite
+
 implicit none
 integer, parameter          :: maxlgr=800, maxmol=300
-integer                     :: maxq=0
+integer                     :: maxq=0,esp_blocks=0,esp_atoms(maxmol),grid_size(maxmol)
+real(kind=8)                :: esp_weight(maxmol),restraint_weight(maxmol),weighted_points
+real(kind=8)                :: esp_rmse,esp_rrms
 integer                     :: inopt=0,ioutopt=0,iqopt=0,iunits=0,ialg=0,iwmod=0
 integer                     :: nat=0,iuniq=0,nesp=0,natpl1=0,ihfree=1,irstrnt=1
 character(len=8)            :: title(10),keywd(4,4)
-real(kind=8), allocatable   :: apot(:,:),bpot(:),grad(:),awt(:,:),bwt(:)
-real(kind=8)                :: ssvpot=0,chipot=0,vavrg=0
+real(kind=8), allocatable   :: awt(:,:),bwt(:)
+real(kind=8)                :: ssvpot=0,chipot=0
 real(kind=8), allocatable   :: qcal(:),a(:,:),b(:),qwtval(:)
 integer, allocatable        :: iwttyp(:),iqcntr(:)
 real(kind=8), allocatable   :: grpchg(:)
@@ -43,6 +48,7 @@ contains
 
 ! ==============================================================================
 ! subroutine allocate_input_state
+! Count ESP blocks, atoms and grid points before allocating input arrays.
 ! ==============================================================================
 
 subroutine allocate_input_state()
@@ -56,8 +62,13 @@ subroutine allocate_input_state()
     n_atoms=0
     do
         read(u, '(2i5)', iostat=ios) atoms,points
-        if (ios < 0) exit
-        if (ios /= 0 .or. atoms < 1 .or. points < 0) error stop 'RESP: invalid ESP header while sizing arrays'
+        if( ios .eq. iostat_end ) exit
+        if( ios .ne. 0 ) error stop 'RESP: invalid ESP header'
+        if( atoms .lt. 1 .or. points .lt. 1 ) error stop 'RESP: ESP atom and grid counts must be positive'
+        esp_blocks = esp_blocks+1
+        if( esp_blocks .gt. maxmol ) error stop 'RESP: too many ESP blocks'
+        esp_atoms(esp_blocks) = atoms
+        grid_size(esp_blocks) = points
         n_atoms=n_atoms+atoms
         do j=1,atoms+points
             read(u, '(a)', iostat=ios) line
@@ -68,8 +79,9 @@ subroutine allocate_input_state()
     if (n_atoms < 1) error stop 'RESP: empty ESP input'
     maxq=n_atoms+maxlgr+1
     allocate(q0(maxq),crd(3,maxq),ivary(maxq),izan(maxq), qcal(maxq),b(maxq),qwtval(maxq),iwttyp(maxq), &
-        & iqcntr(maxq),bpot(maxq),grad(maxq),bwt(maxq), bwork(maxq),scr1(maxq),iscr1(maxq),co(3,maxq))
+        & iqcntr(maxq),bwt(maxq), bwork(maxq),scr1(maxq),iscr1(maxq),co(3,maxq))
     allocate(grpchg(maxlgr),lgrcnt(maxlgr,maxq), wtmol(maxmol),moleqv(4,maxmol),ibeg(maxmol),iend(maxmol))
+    qwtval = 0.d0
     q0=0d0
     lgrcnt=0
 
@@ -87,8 +99,7 @@ subroutine allocate_fit_matrices()
     n=max(iuniq+nlgrng+1,1)
     if(n>maxq) error stop 'RESP: fitted system exceeds array capacity'
     maxq=n
-    allocate(apot(n,n),awt(n,n),a(n,n),awork(n,n))
-    apot=0d0
+    allocate(awt(n,n),a(n,n),awork(n,n))
     awt=0d0
     a=0d0
     awork=0d0
@@ -113,9 +124,11 @@ program resp
     call amopen(5,input,'O','F')
     call readin
     if( nmol .gt. 1 )call mult_mol
-    if( nmol .eq. 1 ) call reornt
+    if( nmol .eq. 1 ) call charge_classes()
+    call prepare_weights()
     call allocate_fit_matrices()
     call matpot
+    if( nmol .eq. 1 ) call reornt
     call data_prep
     icycle= 0
     10 continue
@@ -128,11 +141,7 @@ program resp
     else
         call charge_opt
     end if
-    if (iwmod == 1) then
-        call evlchi(ssvpot,bwt,awt,qcal,iuniq,maxq,chipot)
-    else
-        call evlchi(ssvpot,bpot,apot,qcal,iuniq,maxq,chipot)
-    end if
+    call evlchi()
     if(nmol .eq. 1) call elec_mom
     call pun_sum
     if( icycle .ne. 0 ) go to 10
@@ -145,6 +154,7 @@ end program resp
 
 ! ==============================================================================
 ! subroutine readin
+! Read control parameters and the single-molecule input when applicable.
 ! ==============================================================================
 
 subroutine readin
@@ -182,14 +192,15 @@ subroutine readin
     go to 20
     10 continue
     write(6, 30000)
-    stop
+    error stop 1
     20 continue
     if (ialg /= 0 .and. ialg /= 1) error stop 'RESP: ialg must be 0 (LU) or 1 (SVD)'
-    if (iwmod /= 0 .and. iwmod /= 1) error stop 'RESP: iwmod must be 0 (legacy) or 1 (linear molecular weighting)'
+    if( nmol .ne. esp_blocks ) error stop 'RESP: nmol differs from ESP block count'
+    if( iwmod .lt. 0 .or. iwmod .gt. 2 ) error stop 'RESP: iwmod must be 0, 1 or 2'
     if (rcond < 0.0d0 .or. rcond >= 1.0d0) error stop 'RESP: rcond must be in [0,1)'
     write(6, 1030) INOPT, ioutopt, nmol, IQOPT, ihfree, irstrnt, iunits, qwt
     if (ialg == 1) write(6, 1031) ialg, rcond
-    if (iwmod == 1) write(6, 1032) iwmod
+    write(6, 1032) iwmod
     if( nmol .gt. 1 ) then
         return
     end if
@@ -201,12 +212,13 @@ subroutine readin
     write(6, 30003) ich, iuniq
     ibeg(1) = 1
     iend(1) = iuniq
-    if (iwmod == 0) wtmol(1) = 1.d0
+    if( iuniq .ne. esp_atoms(1) ) error stop 'RESP: ESP atom count mismatch'
     do I=1,iuniq
         read(5,'(2i5)') IZAN(I),IVARY(I)
+        if( ivary(i) .gt. iuniq ) error stop 'RESP: invalid intramolecular atom index'
         write(6, 30004) i, IZAN(I), IVARY(I)
     end do
-    call lagrange( ICH, ibeg(1),iend(1))
+    call lagrange(ICH,1,iend(1),1)
     if( IQOPT .gt. 1) then
         call amopen(3,qin,'O','F')
         write(6, 30005) iuniq
@@ -232,7 +244,7 @@ subroutine readin
     end do
     if (iuniq .LE. maxq ) RETURN
     write(6, 30011)
-    stop
+    error stop 1
 
  1000 format(10A8)
  1010 format(/,t2,'-----------------------------------------------', /,t2, &
@@ -249,7 +261,7 @@ subroutine readin
  9168 format(/t2,'Charge on the molecule(ich) =',I5, /t2,'Total number of atoms (iuniq)     =',I5, /t2, &
         & 'Weight factor on initial charge restraints(qwt)=' ,d16.5,/)
  30000 format('Sorry, you must use namelist input')
- 30001 format(t2,'wtmol(1) = ',f12.6)
+ 30001 format(t2,'wtmol(1) = ',es23.15)
  30002 format(t2,'subtitle:',/ /,10a8)
  30003 format('ich = ',i3,'  iuniq = ',i3)
  30004 format(3i5)
@@ -265,17 +277,17 @@ end subroutine readin
 
 ! ==============================================================================
 ! subroutine mult_mol
+! Read conformations, charge constraints and initial charges, then merge equivalences.
 ! ==============================================================================
 
 subroutine mult_mol
 
     use resp_state
     implicit none
-    integer                 :: i, iat, ich, icnt, icntrs, imol, j, jcnt, mmlgr, ntmp1, ntmp2
-    integer                 :: itmp(maxq),imoll(maxq)
-    imol  = 0
+    integer                 :: i, iat, ich, icnt, icntrs, imol, jcnt
+    ! --------------------------------------------------------------------------
+
     iuniq = 0
-    mmlgr= nlgrng
     nlgrng= 0
     write(6, 30000) nmol
     do imol= 1, nmol
@@ -285,21 +297,29 @@ subroutine mult_mol
         write(6, 1010) (TITLE(I),I=1,10)
         read(5,'(2i5)') ICH,icntrs
         write(6, 1030) ICH, icntrs
+        if( icntrs .ne. esp_atoms(imol) ) then
+            write(error_unit,*) 'RESP: ESP atom count mismatch for molecule',imol
+            error stop 1
+        end if
         ibeg(imol)= iuniq+1
         iend(imol)= iuniq+icntrs
         if( iend(imol) .gt. maxq ) then
             write(6, 30002) maxq
-            stop
+            error stop 1
         end if
         do I= ibeg(imol),iend(imol)
             read(5,'(2i5)') IZAN(I), IVARY(I)
             write(6, 30003) i, IZAN(I), IVARY(I)
+            if( ivary(i) .gt. icntrs ) then
+                write(error_unit,*) 'RESP: invalid intramolecular index for molecule',imol,' atom',i-ibeg(imol)+1,ivary(i)
+                error stop 1
+            end if
             if (IVARY(i) .gt. 0) IVARY(i)= IVARY(i)+ibeg(imol)-1
         end do
         iuniq= iend(imol)
-        call lagrange(ICH, ibeg(imol), iend(imol))
+        call lagrange(ICH,ibeg(imol),iend(imol),imol)
     end do
-    call lagrange( -99, 1, iuniq)
+    call lagrange(-99,1,iuniq,0)
     if( IQOPT .gt. 1 ) then
         call amopen(3,qin,'O','F')
         write(6, 30004) iuniq
@@ -319,28 +339,7 @@ subroutine mult_mol
     write(6, 30008)
     write(6, 30009)
     write(6, 30010)
-    600 read(5,'(i5)') ntmp1
-    if( ntmp1 .gt. 0 ) then
-        read(5,'(16i5)') (imoll(j),itmp( j), j= 1,ntmp1)
-        write(6, 30011) (imoll(j),itmp( j), j= 1,ntmp1)
-        do i = 1,ntmp1
-            icntrs = ibeg(imoll(i)) - 1
-            itmp(i) = icntrs + itmp(i)
-        end do
-        do i= 2,ntmp1
-            IVARY( itmp(i))= itmp(1)
-        end do
-        go to 600
-    end if
-    do i= 1,iuniq
-        ntmp1= IVARY(i)
-        if( ntmp1 .gt. 0 ) then
-            ntmp2= IVARY(ntmp1)
-            if( ntmp2 .gt. 0 ) then
-                IVARY(i)= ntmp2
-            end if
-        end if
-    end do
+    call charge_classes()
     write(6, 9088)
     icnt = 1
     jcnt = 1
@@ -364,7 +363,7 @@ subroutine mult_mol
  9128 format(2X,38('--'),/)
  9168 format(/t2,'Total number of atoms      =',I5, /t2,'Weight factor on initial charge restraints=',f10.6,/)
  30000 format(/,t2,'%RESP-I-MULT_MOL,  multiple-molecule run of ',i3,' molecules')
- 30001 format(/,t2,'Reading input for molecule ',i3,' weight:',f10.3)
+ 30001 format(/,t2,'Reading input for molecule ',i3,' weight:',es23.15)
  30002 format(t2,'ERROR: more than ',i5,' centers')
  30003 format(3i5)
  30004 format(t2,' since IQOPT=1,',i4,' new q0 values')
@@ -374,7 +373,6 @@ subroutine mult_mol
  30008 format(t2,'--------------------------------')
  30009 format(t2,'reading mult_mol constraint info')
  30010 format(t2,'--------------------------------')
- 30011 format(16i5)
  30012 format(2i5)
  30013 format( )
  30014 format(/,t2,'There are',i3,' charge constraints')
@@ -382,14 +380,318 @@ subroutine mult_mol
 end subroutine mult_mol
 
 ! ==============================================================================
-! subroutine lagrange
+! subroutine charge_classes
+!
+! Merge local links and (for multiple molecules) the final equivalence section.
+! Flatten each class to its lowest atom index or propagate its fixed charge.
 ! ==============================================================================
 
-subroutine lagrange(ncharge,ifirst,ilast)
+subroutine charge_classes()
 
     use resp_state
     implicit none
-    integer                 :: icntrs, ifirst, ii, ilast, j, jmol, ncharge, ntmp
+    integer                 :: parent(iuniq),fixed(iuniq),i,root,groups,record
+    integer(kind=8)         :: refs
+    real(kind=8)            :: low(iuniq),high(iuniq)
+    ! --------------------------------------------------------------------------
+
+    parent = [(i,i=1,iuniq)]
+    do i=1,iuniq
+        if( ivary(i) .gt. 0 ) call merge_atoms(i,ivary(i))
+    end do
+    groups = 0
+    refs = 0
+    record = 0
+    if( nmol .gt. 1 ) call read_groups()
+
+    ! Compare the entire fixed range to one unit of QOUT precision.
+    if( .not. all(ieee_is_finite(q0(:iuniq))) ) error stop 'RESP: nonfinite initial charge'
+    fixed = 0
+    low = huge(1.d0)
+    high = -huge(1.d0)
+    do i=1,iuniq
+        root = representative(i)
+        parent(i) = root
+        if( ivary(i) .ge. 0 ) cycle
+        if( fixed(root) .eq. 0 ) fixed(root) = i
+        low(root) = min(low(root),q0(i))
+        high(root) = max(high(root),q0(i))
+        if( high(root)-low(root) .gt. 1.d-6+10.d0*epsilon(1.d0) ) then
+            write(error_unit,*) 'RESP: incompatible fixed charges in class',root,' at atom',i
+            error stop 1
+        end if
+    end do
+    do i=1,iuniq
+        root = parent(i)
+        if( fixed(root) .gt. 0 ) then
+            if( ivary(i) .ge. 0 ) ivary(i) = -99
+            q0(i) = q0(fixed(root))
+        else
+            ivary(i) = merge(0,root,i .eq. root)
+        end if
+    end do
+    write(6,'(a,i0)') 'Intermolecular equivalence groups = ',groups
+    write(6,'(a,i0)') 'Atom references read = ',refs
+    write(6,'(a,i0)') 'Fixed charge classes = ',count(fixed .gt. 0)
+
+contains
+
+! ==============================================================================
+! function representative
+! Return the root for global atom idx, shortening the path on each lookup.
+! ==============================================================================
+
+integer function representative(idx) result(node)
+
+    integer,intent(in)      :: idx
+    ! --------------------------------------------------------------------------
+
+    node = idx
+    do while( parent(node) .ne. node )
+        parent(node) = parent(parent(node))
+        node = parent(node)
+    end do
+
+end function representative
+
+! ==============================================================================
+! subroutine merge_atoms
+! Join the classes of global atoms first and second in traversal order.
+! ==============================================================================
+
+subroutine merge_atoms(first,second)
+
+    integer,intent(in)      :: first,second
+    ! -------------------------------------------
+    integer                 :: left,right
+    ! --------------------------------------------------------------------------
+
+    left = representative(first)
+    right = representative(second)
+    parent(max(left,right)) = min(left,right)
+
+end subroutine merge_atoms
+
+! ==============================================================================
+! subroutine invalid_group
+! Report reason at the current equivalence record and abort.
+! ==============================================================================
+
+subroutine invalid_group(reason)
+
+    character(*),intent(in) :: reason
+    ! --------------------------------------------------------------------------
+
+    write(error_unit,'(a,i0,a,i0,2a)') 'RESP: equivalence group ',groups+1,', record ',record,': ',reason
+    error stop 1
+
+end subroutine invalid_group
+
+! ==============================================================================
+! function integer_field
+! Return the signed integer in field, rejecting nulls, separators and overflow.
+! ==============================================================================
+
+integer function integer_field(field) result(value)
+
+    character(*),intent(in) :: field
+    ! -------------------------------------------
+    character(:),allocatable :: token
+    integer                  :: first,ios
+    ! --------------------------------------------------------------------------
+
+    token = trim(adjustl(field))
+    if( len(token) .eq. 0 ) call invalid_group('missing integer field')
+    first = 1
+    if( token(1:1) .eq. '+' .or. token(1:1) .eq. '-' ) first = 2
+    if( first .gt. len(token) .or. verify(token(first:),'0123456789') .ne. 0 ) call invalid_group('invalid integer')
+    read(token,*,iostat=ios) value
+    if( ios .ne. 0 ) call invalid_group('integer overflow')
+
+end function integer_field
+
+! ==============================================================================
+! subroutine read_groups
+! Read full header records and stream up to eight I5 pairs per payload record.
+! ==============================================================================
+
+subroutine read_groups()
+
+    character(:),allocatable :: line
+    character(256)           :: chunk
+    integer                  :: ios,n,remaining,mol,atom,start,anchor,idx
+    logical                  :: terminated
+    ! --------------------------------------------------------------------------
+
+    terminated = .false.
+    remaining = 0
+    do
+        record = record + 1
+        line = ''
+        do
+            read(5,'(a)',advance='no',size=n,iostat=ios) chunk
+            line = line // chunk(:n)
+            if( ios .ne. 0 ) exit
+        end do
+        if( ios .eq. iostat_end ) then
+            if( remaining .ne. 0 ) call invalid_group('EOF in payload')
+            exit
+        end if
+        if( ios .ne. iostat_eor ) call invalid_group('input error')
+        do n=1,len(line)
+            if( iachar(line(n:n)) .ge. 9 .and. iachar(line(n:n)) .le. 13 ) line(n:n) = ' '
+        end do
+
+        ! Blank separators are legal only between groups.
+        n = len_trim(line)
+        if( remaining .eq. 0 ) then
+            if( n .eq. 0 ) cycle
+            if( terminated ) call invalid_group('unexpected data after zero')
+            remaining = integer_field(line)
+            if( remaining .lt. 0 ) call invalid_group('negative group size')
+            terminated = remaining .eq. 0
+            anchor = 0
+            cycle
+        end if
+
+        if( n .eq. 0 .or. n .gt. 80 ) call invalid_group('empty or oversized payload')
+        do start=1,n,10
+            if( remaining .eq. 0 ) call invalid_group('surplus pair')
+            if( start+5 .gt. n ) call invalid_group('incomplete pair')
+            mol = integer_field(line(start:start+4))
+            atom = integer_field(line(start+5:min(start+9,n)))
+            if( mol .lt. 1 .or. mol .gt. nmol .or. atom .lt. 1 ) then
+                write(error_unit,*) 'Molecule',mol,' atom',atom
+                call invalid_group('invalid reference')
+            end if
+            if( atom .gt. esp_atoms(mol) ) then
+                write(error_unit,*) 'Molecule',mol,' atom',atom
+                call invalid_group('atom out of range')
+            end if
+            idx = ibeg(mol)+atom-1
+            if( anchor .eq. 0 ) anchor = idx
+            call merge_atoms(anchor,idx)
+            refs = refs + 1
+            remaining = remaining - 1
+        end do
+        if( remaining .eq. 0 ) groups = groups + 1
+    end do
+
+end subroutine read_groups
+
+end subroutine charge_classes
+
+! ==============================================================================
+! subroutine check_constraints
+! Compare rows in independent charge coordinates after subtracting fixed atoms.
+! Keep original full rows for matbld, dropping duplicates and satisfied constants.
+! ==============================================================================
+
+subroutine check_constraints()
+
+    use resp_state
+    implicit none
+    integer                 :: rows(nat,nlgrng),i,j,k,kept,idx
+    real(kind=8)            :: rhs(nlgrng),rounding(nlgrng),target,tolerance
+    logical                 :: observed(nat)
+    ! --------------------------------------------------------------------------
+
+    ! Legacy zero-weight molecules can still supply an unweighted restraint.
+    observed = .false.
+    do i=1,nmol
+        do j=ibeg(i),iend(i)
+            if( esp_weight(i) .eq. 0.d0 ) then
+                if( iwmod .ne. 0 .or. qwt .le. 1.d-11 .or. irstrnt .lt. 0 ) cycle
+                if( ihfree .gt. 0 .and. izan(j) .eq. 1 ) cycle
+            end if
+            if( iqcntr(j) .gt. 0 ) observed(iqcntr(j)) = .true.
+        end do
+    end do
+    if( irstrnt .ne. 2 .and. .not. all(observed) ) error stop 'RESP: free charge class has only zero-weight molecules'
+
+    kept = 0
+    constraints: do i=1,nlgrng
+        rows(:,kept+1) = 0
+        target = grpchg(i)
+        tolerance = 1.d-10
+        do j=1,iuniq
+            idx = iqcntr(j)
+            if( idx .gt. 0 ) then
+                rows(idx,kept+1) = rows(idx,kept+1)+lgrcnt(i,j)
+            else
+                target = target-lgrcnt(i,j)*q0(j)
+                tolerance = tolerance+abs(lgrcnt(i,j))*0.5d-6
+            end if
+        end do
+        if( all(rows(:,kept+1) .eq. 0) ) then
+            if( abs(target) .gt. tolerance ) error stop 'RESP: fixed charges violate charge constraint'
+            cycle
+        end if
+        do k=1,kept
+            if( any(rows(:,k) .ne. rows(:,kept+1)) ) cycle
+            if( abs(rhs(k)-target) .gt. rounding(k)+tolerance ) then
+                error stop 'RESP: contradictory duplicate charge constraints'
+            end if
+            cycle constraints
+        end do
+        kept = kept+1
+        rhs(kept) = target
+        rounding(kept) = tolerance
+        grpchg(kept) = grpchg(i)
+        lgrcnt(kept,:) = lgrcnt(i,:)
+    end do constraints
+    nlgrng = kept
+
+end subroutine check_constraints
+
+! ==============================================================================
+! subroutine prepare_weights
+! Derive separate ESP and restraint factors from the selected molecular weights.
+! ==============================================================================
+
+subroutine prepare_weights()
+
+    use resp_state
+    implicit none
+    real(kind=8)            :: total,reference
+    ! --------------------------------------------------------------------------
+
+    if( .not. all(ieee_is_finite(wtmol(:nmol))) ) error stop 'RESP: nonfinite molecular weight'
+    total = sum(wtmol(:nmol))
+    write(6,'(a,es24.16)') 'Sum of input molecular weights = ',total
+    write(6,'(a,i0)') 'Total ESP points = ',sum(grid_size(:nmol))
+    if( iwmod .eq. 0 ) then
+        write(6,'(a)') 'Legacy squared molecular weights'
+        if( nmol .eq. 1 ) wtmol(1) = 1.d0
+        esp_weight(:nmol) = wtmol(:nmol)**2
+        restraint_weight(:nmol) = 1.d0
+    else
+        if( any(wtmol(:nmol) .lt. 0.d0) .or. total .le. 0.d0 ) error stop 'RESP: invalid linear molecular weights'
+        write(6,'(a)') 'Linear molecular weights'
+        restraint_weight(:nmol) = wtmol(:nmol)
+        esp_weight(:nmol) = wtmol(:nmol)
+        if( iwmod .eq. 2 ) then
+            reference = sum(wtmol(:nmol)*grid_size(:nmol))/total
+            write(6,'(a,es24.16)') 'Grid normalisation K_ref = ',reference
+            esp_weight(:nmol) = wtmol(:nmol)*reference/grid_size(:nmol)
+        end if
+    end if
+
+end subroutine prepare_weights
+
+! ==============================================================================
+! subroutine lagrange
+! Read charge constraints for atoms ifirst through ilast and total ncharge
+! (-99 suppresses the total). local_mol is zero for global pair numbering.
+! ==============================================================================
+
+subroutine lagrange(ncharge,ifirst,ilast,local_mol)
+
+    use resp_state
+    implicit none
+    integer,intent(in)      :: ncharge,ifirst,ilast,local_mol
+    ! -------------------------------------------
+    integer                 :: icntrs,ii,j,jmol,ntmp
     real(kind=8)            :: gtemp
     integer                 :: itmp(maxq),imoll(maxq)
     ! --------------------------------------------------------------------------
@@ -400,24 +702,22 @@ subroutine lagrange(ncharge,ifirst,ilast)
     nlgrng= nlgrng + 1
     if( (nlgrng) .gt. maxlgr) then
         write(6, 30000) nlgrng, maxlgr
-        stop
+        error stop 1
     end if
+    if( ntmp .lt. 0 .or. ntmp .gt. maxq ) error stop 'RESP: invalid charge constraint size'
     grpchg(nlgrng) = gtemp
     read(5,'(16i5)') (imoll(j),itmp( j), j= 1,ntmp)
     write(6, 30001) (imoll(j),itmp( j), j= 1,ntmp)
     do ii = 1,ntmp
         jmol = imoll(ii)
-        icntrs = ibeg(jmol) - 1
-        itmp(ii) = icntrs + itmp(ii)
-    end do
-    do j= 1, ntmp
-        if( itmp(j) .gt. 0 ) then
-            itmp(j)= itmp(j) + ifirst -1
-            lgrcnt(nlgrng, itmp(j))= 1
-        else if( itmp(j) .lt. 0 ) then
-            itmp(j)= itmp(j) - ifirst +1
-            lgrcnt(nlgrng, itmp(j))= -1
+        if( local_mol .gt. 0 ) then
+            if( jmol .eq. 1 ) jmol = local_mol
+            if( jmol .ne. local_mol ) error stop 'RESP: invalid local constraint molecule'
         end if
+        if( jmol .lt. 1 .or. jmol .gt. nmol ) error stop 'RESP: invalid constraint molecule'
+        if( itmp(ii) .eq. 0 .or. abs(itmp(ii)) .gt. esp_atoms(jmol) ) error stop 'RESP: invalid constraint atom'
+        icntrs = ibeg(jmol)-1
+        lgrcnt(nlgrng,icntrs+abs(itmp(ii))) = sign(1,itmp(ii))
     end do
     go to 10
     20 continue
@@ -425,7 +725,7 @@ subroutine lagrange(ncharge,ifirst,ilast)
         nlgrng= nlgrng + 1
         if( nlgrng .gt. maxlgr) then
             write(6, 30002) nlgrng, maxlgr
-            stop
+            error stop 1
         end if
         grpchg(nlgrng)= float( ncharge)
         do  j= ifirst, ilast
@@ -442,39 +742,31 @@ end subroutine lagrange
 
 ! ==============================================================================
 ! subroutine matpot
+! Accumulate the weighted ESP normal equations and point totals across all blocks.
 ! ==============================================================================
 
 subroutine matpot
 
     use resp_state
     implicit none
-    integer                 :: i, imol, inat, inmol, ioff, j, k
-    real(kind=8)            :: espi, rij, rik, vavtmp, wt, wt2, xi, yi, zi
+    integer                 :: i, imol, inat, ioff, j, k
+    real(kind=8)            :: espi, rij, rik, alpha, xi, yi, zi
     ! --------------------------------------------------------------------------
 
     do k=1,iuniq
-        bpot(k)= 0.0d0
         bwt(k) = 0.0d0
         do j=1,iuniq
-            apot(j,k)= 0.0d0
             awt(j,k) = 0.0d0
         end do
     end do
     call amopen(10,espot,'O','F')
+    weighted_points = 0.d0
     ssvpot= 0.0d0
-    vavrg = 0.0d0
-    vavtmp = 0.0d0
     ioff = 1
-    if( nmol .gt. 0 ) then
-        inmol= nmol
-    else
-        inmol= 1
-        ibeg(1)= 1
-        iend(1)= iuniq
-        wtmol(1)= 1.0d0
-    end if
-    do imol= 1, inmol
+    do imol=1,nmol
         read(10,'(2i5)') inat,nesp
+        alpha = esp_weight(imol)
+        weighted_points = weighted_points+alpha*nesp
         write(6, 30000) imol, inat, NESP
         write(6, 30001)
         do i = 1,inat
@@ -484,27 +776,16 @@ subroutine matpot
         end do
         do i= 1,nesp
             read(10, 53, err=940, end=930) espi, xi, yi, zi
-            wt= wtmol(imol)
-            if (iwmod == 1) then
-                wt2= wt
-            else
-                wt2= wt*wt
-            end if
-            vavtmp = vavtmp + wt*espi
-            ssvpot = ssvpot + wt2*espi*espi
-            vavrg  = vavrg  + vavtmp/float(NESP)
+            ssvpot = ssvpot + alpha*espi*espi
             do k= ibeg(imol),iend(imol)
                 rik = sqrt( (xi - CRD(1,k))**2 + (yi - CRD(2,k))**2 + (zi - CRD(3,k))**2)
                 rik = 1.d0/rik
-                bpot(k)  = bpot(k) +     espi*rik
-                bwt(k)   = bwt(k)  + wt2*espi*rik
-                apot(k,k)= apot(k,k) +     rik*rik
-                awt(k,k) = awt(k,k)  + wt2*rik*rik
+                bwt(k)   = bwt(k)  + alpha*espi*rik
+                awt(k,k) = awt(k,k)  + alpha*rik*rik
                 do j= k+1, iend(imol)
                     rij = sqrt((xi - CRD(1,j))**2+(yi - CRD(2,j))**2+ (zi - CRD(3,j))**2)
                     rij = 1.d0/rij
-                    apot(j,k)= apot(j,k) +     rij*rik
-                    awt(j,k) = awt(j,k)  + wt2*rij*rik
+                    awt(j,k) = awt(j,k)  + alpha*rij*rik
                 end do
             end do
         end do
@@ -512,21 +793,21 @@ subroutine matpot
     do k=1,iuniq
         do j= k+1,iuniq
             awt(k,j)= awt(j,k)
-            apot(k,j)= apot(j,k)
         end do
     end do
     close(10)
+    if( weighted_points .le. 0.d0 ) error stop 'RESP: nonpositive ESP weight'
     write(6, 900) ssvpot
     return
     930 write(6, 30002)
-    stop
+    error stop 1
     940 write(6, 30003)
-    stop
+    error stop 1
 
  52 format(17X,3e16.7)
  152 format(1X,i4,3e16.7)
  53 format(1X,4e16.7)
- 900 format(t2,'Initial ssvpot =',f10.3/)
+ 900 format(t2,'Initial ssvpot =',es24.16/)
  30000 format(/,t2,'Reading esp"s for molecule ',i3,/,t2,'total number of atoms      = ',i5,/,t2,'total number of esp points = ',i5)
  30001 format(/ /,' center     X       Y       Z ')
  30002 format(5X,'premature end of potential file')
@@ -536,6 +817,7 @@ end subroutine matpot
 
 ! ==============================================================================
 ! subroutine data_prep
+! Map free atoms to reduced variables and prepare independent charge constraints.
 ! ==============================================================================
 
 subroutine data_prep
@@ -555,7 +837,7 @@ subroutine data_prep
             iqcntr(i)= iqcntr(IVARY(i))
             if( iqcntr( IVARY(i)) .gt. NAT ) then
                 write(6, 30000)
-                stop
+                error stop 1
             end if
         else
             iqcntr( i)= -1
@@ -565,6 +847,7 @@ subroutine data_prep
     if( NAT .eq. 0 ) then
         write(6, 30002)
     end if
+    call check_constraints()
     do i= 1,nlgrng
         iqcntr(iuniq+i)= nat + i
     end do
@@ -650,6 +933,7 @@ end subroutine matbld
 
 ! ==============================================================================
 ! subroutine rstran
+! Apply per-molecule quadratic or iterative hyperbolic restraints to the full system.
 ! ==============================================================================
 
 subroutine rstran
@@ -657,31 +941,29 @@ subroutine rstran
     use resp_state
     implicit none
     integer                 :: i, ihit, imol
-    real(kind=8)            :: restraint_weight
+    real(kind=8)            :: cutoff
     ! --------------------------------------------------------------------------
 
-    imol=1
-    do i = 1,iuniq
-        restraint_weight=1.0d0
-        if (iwmod == 1) then
-            if (i > iend(imol)) imol=imol+1
-            restraint_weight=wtmol(imol)
-        end if
-        qwtval(i)= qwt*restraint_weight
+    ! Only legacy mode uses an absolute threshold on weighted restraints.
+    cutoff = merge(1.d-11,0.d0,iwmod .eq. 0)
+    imol = 1
+    do i=1,iuniq
+        if( i .gt. iend(imol) ) imol = imol+1
+        qwtval(i) = qwt*restraint_weight(imol)
         if(ihfree.gt.0.and. IZAN(i).eq.1) then
             qwtval(i)= 0.0D0
         end if
         if(irstrnt .eq. 0) then
             a(i,i)= a(i,i) + qwtval(i)
             b(i)  = b(i)   + qwtval(i)*q0(i)
-        else if (irstrnt .gt. 0 .and. qwtval(i) .gt. 0.1d-10) then
+        else if (irstrnt .gt. 0 .and. qwtval(i) .gt. cutoff) then
             qwtval(i) = qwtval(i)/sqrt(qcal(i)*qcal(i) + 0.01d0)
             a(i,i)= a(i,i) + qwtval(i)
         end if
     end do
     ihit = 0
     do i= 1,iuniq
-        if(qwtval(i) .gt. 0.1d-10 ) ihit = 1
+        if(qwtval(i) .gt. cutoff ) ihit = 1
     end do
     if(ihit .eq. 0) irstrnt = -1
     return
@@ -997,14 +1279,14 @@ subroutine filein
         if (arg .eq. ' ') go to 20
         write(6, 30000) arg
         write(6, 9000)
-        stop
+        error stop 1
     end if
     if (iarg .lt. indx) go to 10
     20 continue
     narg = iarg - 1
     if (narg .lt. 2) then
         write(6, 9000)
-        stop
+        error stop 1
     end if
     if(output .ne. 'screen') then
         call amopen(6,output,owrite,'F')
@@ -1018,29 +1300,42 @@ end subroutine filein
 
 ! ==============================================================================
 ! subroutine evlchi
+! Evaluate weighted ESP errors using the original, unrestrained normal equations.
 ! ==============================================================================
 
-subroutine evlchi(ssvpot,bpot,apot,qcal,iuniq,maxq,chipot)
+subroutine evlchi()
 
+    use resp_state
     implicit none
-    integer                 :: iuniq, j, k, maxq
-    real(kind=8)            :: apot, bpot, chipot, cross, qcal, ssvpot, ssyclc
-    dimension bpot(maxq), apot(maxq,maxq), qcal(maxq)
-    cross= 0.0d0
-    ssyclc= 0.0d0
-    do j= 1,iuniq
-        cross= cross + qcal(j)*bpot(j)
-        do k= 1,iuniq
-            ssyclc= ssyclc + qcal(j)*qcal(k)*apot(j,k)
+    integer                 :: j,k
+    real(kind=8)            :: scale,term
+    ! --------------------------------------------------------------------------
+
+    ! Bound cancellation using absolute terms, including opposite-sign charges.
+    chipot = ssvpot
+    scale = ssvpot
+    do j=1,iuniq
+        term = 2.d0*qcal(j)*bwt(j)
+        chipot = chipot-term
+        scale = scale+abs(term)
+        do k=1,iuniq
+            term = qcal(j)*qcal(k)*awt(j,k)
+            chipot = chipot+term
+            scale = scale+abs(term)
         end do
     end do
-    chipot = ssvpot - 2.0d0*cross + ssyclc
-    return
+    if( chipot .lt. -scale*epsilon(scale)*sum(grid_size(:nmol)+esp_atoms(:nmol)) ) then
+        error stop 'RESP: negative weighted residual sum of squares'
+    end if
+    chipot = max(0.d0,chipot)
+    esp_rmse = sqrt(chipot/weighted_points)
+    if( ssvpot .gt. 0.d0 ) esp_rrms = sqrt(chipot/ssvpot)
 
 end subroutine evlchi
 
 ! ==============================================================================
 ! subroutine pun_sum
+! Write the fit summary, initial and fitted charges, and six-decimal QOUT.
 ! ==============================================================================
 
 subroutine pun_sum
@@ -1048,16 +1343,15 @@ subroutine pun_sum
     use resp_state
     implicit none
     integer                 :: i, icnt, j, jcnt
-    real(kind=8)            :: qcrtrn, sigma, ssvtot
+    character(10)           :: relative
     ! --------------------------------------------------------------------------
 
-    QCRTRN= SQRT(chipot/ssvpot)
-    ssvtot = ssvpot
-    SIGMA = SQRT(chipot/FLOAT(NESP))
+    relative = ' undefined'
+    if( ssvpot .gt. 0.d0 ) write(relative,'(f10.5)') esp_rrms
     call amopen(7,punch,owrite,'F')
     write(7, 1110) (TITLE(I),I=1,10)
     write(7, 1230) IQOPT, irstrnt, ihfree, qwt
-    write(7, 1235) QCRTRN, dipmom, (QUAD(I), I=1,3)
+    write(7, 1235) relative, dipmom, (QUAD(I), I=1,3)
     write(7, 1200)
     icnt = 1
     jcnt = 1
@@ -1076,7 +1370,7 @@ subroutine pun_sum
 
  1110 format(/,10A8)
  1230 format(/,'iqopt   irstrnt  ihfree     qwt'/,3(i3,4x),f12.6)
- 1235 format(/t2,'rel.rms   dipole mom       Qxx      Qyy      Qzz',/ t2,5f10.5)
+ 1235 format(/t2,'rel.rms   dipole mom       Qxx      Qyy      Qzz',/ t2,a10,4f10.5)
  1200 format(/,10X,'Point charges before & after optimization',/,4X, 'NO',3X,'At.No.',4x,'q0',11X, &
         & 'q(opt)   IVARY  d(rstr)/dq ')
  1210 format(2x,i4,2x,i4,1x,f10.6,5x,f10.6, i5, f12.6, f12.3)
@@ -1087,6 +1381,7 @@ end subroutine pun_sum
 
 ! ==============================================================================
 ! subroutine pot_out
+! Report charges and weighted ESP statistics to the output and punch files.
 ! ==============================================================================
 
 subroutine POT_OUT
@@ -1094,8 +1389,8 @@ subroutine POT_OUT
     use resp_state
     implicit none
     integer                 :: i, icnt, j, jcnt
-    real(kind=8)            :: au2cal, chge, qcrtrn, sigma, zero
-    data ZERO/0.0D0/,AU2CAL/627.5095D0/
+    integer                 :: unit
+    real(kind=8)            :: chge
     write(6, 1110) (TITLE(I),I=1,10)
     write(6, 1200)
     icnt = 1
@@ -1111,16 +1406,17 @@ subroutine POT_OUT
         end if
     end do
     write(6, 30001) chge
-    QCRTRN= SQRT(chipot/ssvpot)
-    SIGMA = SQRT(chipot/FLOAT(NESP))
-    write(6, 1040) ssvpot
-    write(7, 1040) ssvpot
-    write(6, 1050) chipot
-    write(7, 1050) chipot
-    write(6, 1080) SIGMA
-    write(7, 1080) SIGMA
-    write(6, 1090) QCRTRN
-    write(7, 1090) QCRTRN
+    do unit=6,7
+        write(unit,1040) ssvpot
+        write(unit,1050) chipot
+        write(unit,'(2x,a,t50,es24.16)') 'Weighted ESP points (W_ESP)',weighted_points
+        write(unit,1080) esp_rmse
+        if( ssvpot .gt. 0.d0 ) then
+            write(unit,1090) esp_rrms
+        else
+            write(unit,'(2x,a)') 'ESP relative RMS undefined (zero reference ESP)'
+        end if
+    end do
     if(nmol.eq.1) then
         write(6, 1340)
         write(6, 1350) ( CMAS(I), I=1,3)
@@ -1134,10 +1430,10 @@ subroutine POT_OUT
     end if
     return
 
- 1040 format(/,8X,'Statistics of the fitting:', /,2x,'The initial sum of squares (ssvpot)',t50,f15.3)
- 1050 format(2x,'The residual sum of squares (chipot)',t50,f15.3)
- 1080 format(2x, 'The std err of estimate (sqrt(chipot/N))',t50,f15.5)
- 1090 format(2x, 'ESP relative RMS (SQRT(chipot/ssvpot))',t50,f15.5)
+ 1040 format(/,8X,'Statistics of the fitting:', /,2x,'The initial sum of squares (ssvpot)',t50,es24.16)
+ 1050 format(2x,'The residual sum of squares (chipot)',t50,es24.16)
+ 1080 format(2x, 'Weighted ESP RMSE (a.u.)',t50,es24.16)
+ 1090 format(2x, 'ESP relative RMS (SQRT(chipot/ssvpot))',t50,es24.16)
  1110 format(/,10A8)
  1200 format(/,10X, 'Point Charges Before & After Optimization',/ /,4X,'no.', 2x,'At.no.',4x,'q(init)', &
         & 7X,'q(opt)     ivary    d(rstr)/dq')
@@ -1157,52 +1453,55 @@ end subroutine pot_out
 
 ! ==============================================================================
 ! subroutine wrt_pot
+! Export all grid potentials in input order with converted weighted sums of squares.
 ! ==============================================================================
 
 subroutine wrt_pot
 
     use resp_state
     implicit none
-    integer                 :: i, idum, k
+    integer                 :: i, idum, k, imol
     real(kind=8)            :: au2cal, bohr, chikcl, espclc, espqmi, ssvkcl, vresid, xa, xi, xik, ya, yi, yik, za, zi, zik
     data AU2CAL/627.5095d0/,BOHR/0.52917725d0/
     call amopen(10, ESPOT,'O','F')
     rewind(10)
     call amopen(20, ESOUT,owrite,'F')
-    read(10,'(2i5)') idum,nesp
     ssvkcl= ssvpot*au2cal*au2cal
     chikcl= chipot*au2cal*au2cal
-    write(20, 30000) nesp, izan(1), ssvkcl, chikcl
-    do i = 1,idum
-        read(10,100, end=930)  xi, yi, zi
-    end do
-    do i= 1,nesp
-        read(10,101, end=930) espqmi, xi, yi, zi
-        espclc= 0.0d0
-        do k=1,iuniq
-            Xik    = xi - CRD(1,k)
-            Yik    = yi - CRD(2,k)
-            Zik    = zi - CRD(3,k)
-            espclc= espclc + qcal(k)/ SQRT( Xik*Xik + Yik*Yik + Zik*Zik)
+    write(20, 30000) sum(grid_size(:nmol)), izan(1), ssvkcl, chikcl
+    do imol=1,nmol
+        read(10,'(2i5)') idum,nesp
+        do i = 1,idum
+            read(10,100, end=930)  xi, yi, zi
         end do
-        vresid= espqmi - espclc
-        xa= xi*BOHR
-        ya= yi*BOHR
-        za= zi*BOHR
-        espclc= espclc*AU2CAL
-        espqmi= espqmi*AU2CAL
-        vresid= vresid*AU2CAL
-        write(20, 30001) xa, ya, za, espqmi, espclc, vresid
+        do i= 1,nesp
+            read(10,101, end=930) espqmi, xi, yi, zi
+            espclc= 0.0d0
+            do k=ibeg(imol),iend(imol)
+                Xik    = xi - CRD(1,k)
+                Yik    = yi - CRD(2,k)
+                Zik    = zi - CRD(3,k)
+                espclc= espclc + qcal(k)/ SQRT( Xik*Xik + Yik*Yik + Zik*Zik)
+            end do
+            vresid= espqmi - espclc
+            xa= xi*BOHR
+            ya= yi*BOHR
+            za= zi*BOHR
+            espclc= espclc*AU2CAL
+            espqmi= espqmi*AU2CAL
+            vresid= vresid*AU2CAL
+            write(20, 30001) xa, ya, za, espqmi, espclc, vresid
+        end do
     end do
     close(10)
     close(20)
     return
     930 write(6, 30008) espot
-    stop
+    error stop 1
 
  100 format(17x,3e16.7)
  101 format(1x,4e16.7)
- 30000 format(i5,i6,4x,2f20.10)
+ 30000 format(i0,1x,i6,4x,2es25.16)
  30001 format(3f10.5, 3f12.5)
  30008 format(1x,' unexpected eof in ',1x,a)
 
@@ -1210,6 +1509,7 @@ end subroutine wrt_pot
 
 ! ==============================================================================
 ! subroutine charge_opt
+! Solve the reduced constrained system, iterating the hyperbolic restraint when requested.
 ! ==============================================================================
 
 subroutine charge_opt
@@ -1242,6 +1542,10 @@ subroutine charge_opt
     do jn = 1,natpl1
         if (abs(awork(jn,jn)).lt. 1.d-10) awork(jn,jn) = 1.d-10
     end do
+    if( natpl1 .eq. 0 ) then
+        qcal(:iuniq) = q0(:iuniq)
+        return
+    end if
     select case (ialg)
     case (0)
         call dgesv(natpl1,1,awork,maxq,iscr1,bwork,natpl1,istat)
@@ -1257,10 +1561,10 @@ subroutine charge_opt
     end select
     if (istat < 0) then
         write(6, 30001) ialg
-        stop
+        error stop 1
     else if (istat > 0) then
         write(6, 30002) ialg
-        stop
+        error stop 1
     end if
     do k= 1, iuniq
         icntr= iqcntr(k)
@@ -1332,7 +1636,7 @@ subroutine amopen(lun,fname,fstat,fform)
         stat = 'UNKNOWN'
     else
         write(6, 30000) lun
-        stop
+        error stop 1
     end if
     if (fform .eq. 'U') then
         kform = 'UNFORMATTED'
@@ -1340,7 +1644,7 @@ subroutine amopen(lun,fname,fstat,fform)
         kform = 'FORMATTED'
     else
         write(6, 30001) lun
-        stop
+        error stop 1
     end if
     open(unit=lun,file=fname,status=stat,form=kform,iostat=ios)
     if (ios .ne. 0) then
@@ -1353,7 +1657,7 @@ subroutine amopen(lun,fname,fstat,fform)
             write(0, 30004) lun, fname
             close(unit=0)
         end if
-        stop
+        error stop 1
     end if
     rewind(lun)
     return
