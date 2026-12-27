@@ -82,12 +82,14 @@ logical         :: AdaptiveStep
 integer         :: NumberOfCorrections
 
 ! === [al-constraints] =========================================================
-! Augmented Lagrangian controls ordered by distance and angular CVs
+! ALTol stores distance (angstrom) and angular (rad) tolerances.
+! ALMu and ALMuMax use kcal/mol/angstrom^2 and kcal/mol/rad^2, respectively, for the two CV groups.
 integer         :: ALMaxIter
 real(DEVDP)     :: ALTol(2),ALMu(2),ALMuMax(2),ALMuFactor,ALContract,ALRcond
 
 ! === [projected-constraints] ==================================================
-! Projected constraints. Distances precede angular CVs in the tolerance array.
+! ProjTol stores distance (angstrom) and angular (rad) tolerances.
+! ProjRestoreMaxStep and ProjMaxStep are in angstroms. ProjSDScale is in angstrom^2 mol/kcal.
 integer         :: ProjRestoreMaxIter,ProjRestoreMaxLS,ProjLSMaxIter
 real(DEVDP)     :: ProjTol(2),ProjRcond,ProjRestoreTol,ProjRestoreMaxStep,ProjRestoreArmijo
 real(DEVDP)     :: ProjMaxStep,ProjCorrRatio,ProjLSShrink,ProjArmijo,ProjSDScale,ProjCurvatureTol

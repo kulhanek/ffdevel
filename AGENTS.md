@@ -17,6 +17,53 @@
 - Use comments to explain non-obvious algorithms, mathematical expressions, assumptions, and implementation decisions rather than merely restating the code.
 - Keep documentation and comments consistent with the implementation.
 
+## Physical units
+
+FFDevel uses a consistent system of physical units for all internal calculations, data structures, and numerical algorithms.
+
+### Internal units
+
+- **Energy:** kcal/mol
+- **Distance:** Å (angstrom)
+- **Angle:** rad (radian)
+
+All internal calculations must use these units consistently. Derived physical quantities must be expressed in units consistent with the corresponding internal base units.
+
+### User-facing units
+
+- Use degrees instead of radians for angular quantities provided through user interfaces, including control files, command-line arguments, and interactive input.
+- Report angular quantities, such as bond angles, dihedral angles, equilibrium angles, and angular deviations, in degrees in human-readable output.
+- Perform conversions between degrees and radians at the interface between user-facing and internal representations.
+- Avoid unnecessary unit conversions within numerical algorithms and internal procedures.
+- Do not print unit names with the values in both input parsing or output. 
+
+### Derived quantities
+
+All derived quantities must remain in internal units, including when printed or provided through user interfaces. This applies particularly to:
+
+| Quantity | Unit |
+|---|---|
+| Cartesian energy gradient | kcal/mol/Å |
+| Angular energy gradient | kcal/mol/rad |
+| Cartesian Hessian element | kcal/mol/Å² |
+| Angular Hessian element | kcal/mol/rad² |
+| Mixed distance–angle Hessian element | kcal/mol/Å/rad |
+| Bond force constant | kcal/mol/Å² |
+| Angle force constant | kcal/mol/rad² |
+| Harmonic dihedral force constant | kcal/mol/rad² |
+| Fourier torsional amplitude | kcal/mol |
+
+Do not rescale derived quantities involving angular derivatives to degree-based units, even when the corresponding angles are reported in degrees.
+
+### Implementation and documentation
+
+- Use established FFDevel conversion constants or utility procedures for unit conversions.
+- Avoid hard-coded numerical conversion factors.
+- Clearly document the expected physical units of procedure arguments, return values, and data structure components where applicable.
+- Explicitly indicate physical units in output table headers, diagnostic messages, and user documentation wherever practical.
+- Ensure that newly implemented energy terms, gradients, Hessians, restraints, constraints, and optimization algorithms follow the internal unit conventions.
+- Preserve dimensional consistency throughout mathematical expressions and numerical calculations.
+
 ## Free-form Fortran (`.f90` and `.F90`)
 
 ### Indentation and layout

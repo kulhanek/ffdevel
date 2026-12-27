@@ -44,7 +44,7 @@ def run(rows, controls=exact, fail=None, coords=xyz, solvent=False):
         assert res.returncode == 0, log[-1400:]
         pts = out.read_text()
         if rows and controls and exact in controls:
-            projected = "cstmode projected" in controls or "constraint_algorithm projected" in controls
+            projected = "cstmode projected" in controls
             assert ("# Projected converged" if projected else "# AL converged") in log
             key = "MAXPROJ" if projected else "MAXKKT"
             eta, rms, peak = map(float, re.search(key+r" = (.*)", log).group(1).split())
@@ -165,9 +165,18 @@ log = run(mixed, projected+"[projected-constraints]\nproj_rcond 0.66\n", "Constr
 assert int(re.search(r"history resets = \d+ (\d+)", log).group(1)) > 0
 run(mixed, exact+"cstmode unknown\n", "Unknown value for cstmode")
 run(mixed, "cstmode projected\n", "requires rstmode constraints")
-run(mixed, projected+"constraint_algorithm al\n", "only one constraint selector")
-for mode, section, legacy in [("augmented-lagrangian", "al", "al"), ("projected", "projected", "projected")]:
+run(mixed, projected+"constraint_algorithm al\n", "Unprocessed lines")
+for mode, section, prefix in [("augmented-lagrangian", "al", "al"), ("projected", "projected", "proj")]:
     log, pts = run(mixed, exact+f"cstmode {mode}\n")
     assert f"=== [{section}-constraints]" in log and log.count("-constraints]") == 1
-    assert run(mixed, exact+f"constraint_algorithm {legacy}\n")[1] == pts
-    assert run(mixed, exact+f"cstmode {mode}\n[{section}-constraints]\n{section[:4]}_disttol 1e-6\n")[1] == pts
+    controls = exact+f"cstmode {mode}\n[{section}-constraints]\n"
+    assert run(mixed, controls+f"{prefix}_disttol 1e-6\n")[1] == pts
+
+    # The internal default is 1e-6 radians. Its degree equivalent must reproduce the same optimization.
+    key = prefix+"_angtol"
+    default_deg = math.degrees(1e-6)
+    pattern = rf"Angular tolerance \({key}\)\s*=\s*(\S+)"
+    assert math.isclose(float(re.search(pattern, log).group(1)), default_deg)
+    assert run(mixed, controls+f"{key} {default_deg}\n")[1] == pts
+    custom_log, _ = run(mixed, controls+f"{key} 0.001\n")
+    assert float(re.search(pattern, custom_log).group(1)) == 0.001

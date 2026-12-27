@@ -37,7 +37,7 @@ drvsteps        0
 [al-constraints]
 al_maxiter      30
 al_disttol      1.0e-6
-al_angtol       1.0e-6
+al_angtol       5.72957795e-5
 al_mu_dist      100.0
 al_mu_ang       100.0
 al_mu_factor    5.0
@@ -84,7 +84,7 @@ drvsteps                0
 
 [projected-constraints]
 proj_disttol            1.0e-6
-proj_angtol             1.0e-6
+proj_angtol             5.72957795e-5
 proj_rcond              1.0e-8
 proj_restore_tol        0.1
 proj_restore_maxiter    50
@@ -113,7 +113,7 @@ in square angstroms per kcal/mol. Its scale can recover by up to 20 percent
 from the previous accepted step, up to the initial value.
 .PP
 Every distance must satisfy proj_disttol in angstroms and every angle or
-wrapped torsion must satisfy proj_angtol in radians. ETA is the largest
+wrapped torsion must satisfy proj_angtol in degrees. ETA is the largest
 absolute deviation divided by its tolerance. The thin SVD uses Jacobian
 columns divided by these same tolerances and the relative cutoff proj_rcond
 with a machine precision floor. All original residuals count even at reduced
@@ -159,7 +159,7 @@ Final diagnostics reuse the accepted MM gradient.
 .TP
 .B al_disttol, al_angtol
 Positive tolerances for every distance in angstroms and every angle or
-torsion in radians. The default angular tolerance is about 0.0000573 degrees.
+torsion in degrees. The default angular tolerance is about 0.0000573 degrees.
 RST input and output angles are in degrees.
 Torsion residuals wrap to [\-pi,pi). Crossing the coordinate representation
 boundary is allowed. A residual within 1e-8 radians of the antipodal cut,

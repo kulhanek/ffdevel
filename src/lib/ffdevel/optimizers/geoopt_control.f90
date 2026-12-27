@@ -96,6 +96,9 @@ end subroutine ffdev_geoopt_ctrl_minimize
 
 !===============================================================================
 ! subroutine ffdev_geoopt_ctrl_al_constraints
+!
+! Read augmented Lagrangian controls from fin. Convert angular tolerances
+! between degrees in the control file and radians in the optimizer.
 !===============================================================================
 
 subroutine ffdev_geoopt_ctrl_al_constraints(fin)
@@ -105,15 +108,18 @@ subroutine ffdev_geoopt_ctrl_al_constraints(fin)
     use ffdev_utils
 
     implicit none
-    type(PRMFILE_TYPE)  :: fin
+    type(PRMFILE_TYPE),intent(inout) :: fin
+    ! -------------------------------------------
+    real(DEVDP)                      :: angtol_deg
     ! --------------------------------------------------------------------------
 
     call ffdev_ctrl_open_section(fin,'al-constraints')
     call ffdev_ctrl_read_positive_integer(fin,'Maximum AL iterations (al_maxiter)',ALMaxIter)
-    call ffdev_ctrl_read_positive_real8(fin,'Distance tolerance [A] (al_disttol)',ALTol(1))
-    call ffdev_ctrl_read_positive_real8(fin,'Angular tolerance [rad] (al_angtol)',ALTol(2))
-    if( ALTol(2) > huge(1.0d0)/DEV_R2D ) call ffdev_utils_exit(DEV_ERR,1,'al_angtol too large!')
-    write(DEV_OUT,'(a,es16.8)') 'Angular tolerance (degrees)            = ',ALTol(2)*DEV_R2D
+    call ffdev_ctrl_read_positive_real8(fin,'Distance tolerance (al_disttol)',ALTol(1))
+    angtol_deg = ALTol(2)*DEV_R2D
+    call ffdev_ctrl_read_positive_real8(fin,'Angular tolerance (al_angtol)',angtol_deg)
+    ALTol(2) = angtol_deg*DEV_D2R
+
     call ffdev_ctrl_read_positive_real8(fin,'Initial distance penalty (al_mu_dist)',ALMu(1))
     call ffdev_ctrl_read_positive_real8(fin,'Initial angular penalty (al_mu_ang)',ALMu(2))
     call ffdev_ctrl_read_positive_real8(fin,'Penalty increase (al_mu_factor)',ALMuFactor)
@@ -128,6 +134,9 @@ end subroutine ffdev_geoopt_ctrl_al_constraints
 
 !===============================================================================
 ! subroutine ffdev_geoopt_ctrl_projected_constraints
+!
+! Read projected controls from fin. Convert angular tolerances
+! between degrees in the control file and radians in the optimizer.
 !===============================================================================
 
 subroutine ffdev_geoopt_ctrl_projected_constraints(fin)
@@ -136,24 +145,29 @@ subroutine ffdev_geoopt_ctrl_projected_constraints(fin)
     use prmfile
 
     implicit none
-    type(PRMFILE_TYPE)  :: fin
+    type(PRMFILE_TYPE),intent(inout) :: fin
+    ! -------------------------------------------
+    real(DEVDP)                      :: angtol_deg
     ! --------------------------------------------------------------------------
 
     call ffdev_ctrl_open_section(fin,'projected-constraints')
-    call ffdev_ctrl_read_positive_real8(fin,'Distance tol [A] (proj_disttol)',ProjTol(1))
-    call ffdev_ctrl_read_positive_real8(fin,'Angular tol [rad] (proj_angtol)',ProjTol(2))
+    call ffdev_ctrl_read_positive_real8(fin,'Distance tolerance (proj_disttol)',ProjTol(1))
+    angtol_deg = ProjTol(2)*DEV_R2D
+    call ffdev_ctrl_read_positive_real8(fin,'Angular tolerance (proj_angtol)',angtol_deg)
+    ProjTol(2) = angtol_deg*DEV_D2R
+
     call ffdev_ctrl_read_positive_real8(fin,'Rank cutoff (proj_rcond)',ProjRcond,.true.)
     call ffdev_ctrl_read_positive_real8(fin,'Restore factor (proj_restore_tol)',ProjRestoreTol,.true.)
     call ffdev_ctrl_read_positive_integer(fin,'proj_restore_maxiter',ProjRestoreMaxIter)
     call ffdev_ctrl_read_positive_integer(fin,'proj_restore_maxls',ProjRestoreMaxLS)
-    call ffdev_ctrl_read_positive_real8(fin,'Correction [A] (proj_restore_maxstep)',ProjRestoreMaxStep)
+    call ffdev_ctrl_read_positive_real8(fin,'Maximum correction (proj_restore_maxstep)',ProjRestoreMaxStep)
     call ffdev_ctrl_read_positive_real8(fin,'Merit Armijo (proj_restore_armijo)',ProjRestoreArmijo,.true.)
-    call ffdev_ctrl_read_positive_real8(fin,'Max step [A] (proj_maxstep)',ProjMaxStep)
+    call ffdev_ctrl_read_positive_real8(fin,'Maximum step (proj_maxstep)',ProjMaxStep)
     call ffdev_ctrl_read_positive_real8(fin,'Correction ratio (proj_corr_ratio)',ProjCorrRatio,.true.)
     call ffdev_ctrl_read_positive_integer(fin,'proj_ls_maxiter',ProjLSMaxIter)
     call ffdev_ctrl_read_positive_real8(fin,'Shrink factor (proj_ls_shrink)',ProjLSShrink,.true.)
     call ffdev_ctrl_read_positive_real8(fin,'Energy Armijo (proj_armijo)',ProjArmijo,.true.)
-    call ffdev_ctrl_read_positive_real8(fin,'SD [A^2 mol/kcal] (proj_sd_scale)',ProjSDScale)
+    call ffdev_ctrl_read_positive_real8(fin,'SD scale (proj_sd_scale)',ProjSDScale)
     call ffdev_ctrl_read_positive_real8(fin,'Curvature cutoff (proj_curvature_tol)',ProjCurvatureTol,.true.)
 
 end subroutine ffdev_geoopt_ctrl_projected_constraints
