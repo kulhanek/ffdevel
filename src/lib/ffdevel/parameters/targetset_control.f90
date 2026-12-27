@@ -104,7 +104,6 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
     ! pre-init
     sets(:)%isref       = .false.
     sets(:)%name        = ''
-    sets(:)%wset        = .false.
 
     rst = prmfile_first_section(fin)
 
@@ -468,14 +467,13 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
                 ! overwrite weights
                 select case(trim(wmode))
                     case('auto')
-                        sets(i)%wset = .false.
+                        ! nothing to be here
                     case('ire2')
                         if( sets(i)%geo(j)%trg_ene_loaded ) then
                             if( sets(i)%geo(j)%trg_energy .ne. 0d0 ) then
                                 sets(i)%geo(j)%weight = 1.0d0 / sets(i)%geo(j)%trg_energy**2
                             end if
                         end if
-                        sets(i)%wset = .true.
                     case('boltzmann')
                         ! for this we need relative energy - it is recalculated later
 !                       if( sets(i)%geo(j)%trg_ene_loaded ) then
@@ -536,7 +534,6 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
                         ! skip
                     case('boltzmann')
                         sets(i)%geo(j)%weight = exp( -sets(i)%geo(j)%trg_energy / (DEV_Rgas*sets(i)%temperature))
-                        sets(i)%wset = .true.
                     case default
                         call ffdev_utils_exit(DEV_ERR,1,'Unsupported wmode ''' // trim(wmode) // '''!')
                 end select
@@ -585,7 +582,6 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
                             if( sets(i)%geo(j)%trg_ene_loaded ) then
                                 sets(i)%geo(j)%weight = exp( -sets(i)%geo(j)%trg_energy / (DEV_Rgas*sets(i)%temperature))
                             end if
-                            sets(i)%wset = .true.
                         case default
                             call ffdev_utils_exit(DEV_ERR,1,'Unsupported wmode ''' // trim(wmode) // '''!')
                     end select

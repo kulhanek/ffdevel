@@ -144,9 +144,8 @@ subroutine ffdev_err_bonds_error(err_item)
                 ! write(*,*) d0, dt
                 err = d0 - dt
                 w = sets(i)%geo(j)%weight
-                if( err_item%BoltzmannWeights .and. (.not. sets(i)%isref) ) then
+                if( (w .eq. 1.0d0) .and. err_item%BoltzmannWeights .and. (.not. sets(i)%isref) ) then
                     w = w * exp( -sets(i)%geo(j)%trg_energy / (DEV_Rgas*sets(i)%temperature))
-                    if( sets(i)%wset ) w = 1.0d0 ! already weighted - keep 1.0
                 end if
                 seterrbonds = seterrbonds +  w * err**2
                 totw = totw + w

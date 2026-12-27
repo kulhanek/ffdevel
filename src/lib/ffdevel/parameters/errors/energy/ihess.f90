@@ -158,8 +158,8 @@ subroutine ffdev_err_ihess_error(err_item)
     implicit none
     class(TypeEFTIHess)     :: err_item
     ! --------------------------------------------
-    integer             :: s,i,j,nihess_b,nihess_a
-    real(DEVDP)         :: k1,k2,ihess_bse,ihess_ase,diff
+    integer             :: s,i,j
+    real(DEVDP)         :: k1,k2,ihess_bse,ihess_ase,diff,totw,w
     ! --------------------------------------------------------------------------
 
     err_item%RepValue = 0.0d0
@@ -167,35 +167,37 @@ subroutine ffdev_err_ihess_error(err_item)
     ! calculate error
     select case(err_item%Realm)
         case(REALM_BOND_K)
-            nihess_b = 0
-            ihess_bse = 0.0
+            totw = 0.0d0
+            ihess_bse = 0.0d0
 
             do s=1,nsets
                 if( .not. err_item%is_set_selected(s) ) cycle
                 do j=1,sets(s)%ngeos
-                    if( .not. sets(s)%geo(j)%trg_ihess_loaded ) cycle
+                    associate(g => sets(s)%geo(j))
+                        if( .not. g%trg_ihess_loaded ) cycle
 
-                    do i=1,sets(s)%top%nbonds
-                        if( err_item%OnlyFFOpt ) then
-                            if( .not. sets(s)%top%bond_types(sets(s)%top%bonds(i)%bt)%ffoptactive ) cycle
-                        end if
-                        k1 = sets(s)%geo(j)%trg_ihess_bonds(i)
-                        k2 = sets(s)%geo(j)%ihess_bonds(i)
+                        do i=1,sets(s)%top%nbonds
+                            if( err_item%OnlyFFOpt ) then
+                                if( .not. sets(s)%top%bond_types(sets(s)%top%bonds(i)%bt)%ffoptactive ) cycle
+                            end if
+                            k1 = g%trg_ihess_bonds(i)
+                            k2 = g%ihess_bonds(i)
 
-                        diff = k2 - k1
-                        ihess_bse = ihess_bse + diff**2
-                        nihess_b = nihess_b + 1
-
-                    end do
+                            diff = k2 - k1
+                            w = g%weight
+                            ihess_bse = ihess_bse + w * diff**2
+                            totw = totw + w
+                        end do
+                    end associate
                 end do
             end do
 
-            if( nihess_b .gt. 0 ) then
-                err_item%RepValue = sqrt(ihess_bse / real(nihess_b))
+            if( totw .gt. 0.0d0 ) then
+                err_item%RepValue = sqrt(ihess_bse / totw)
             end if
         case(REALM_ANGLE_K)
-            nihess_a = 0
-            ihess_ase = 0.0
+            totw = 0.0d0
+            ihess_ase = 0.0d0
 
             do s=1,nsets
                 if( .not. err_item%is_set_selected(s) ) cycle
@@ -210,15 +212,16 @@ subroutine ffdev_err_ihess_error(err_item)
                             k2 = g%ihess_angles(i)
 
                             diff = k2 - k1
-                            ihess_ase = ihess_ase + g%weight * diff**2
-                            nihess_a = nihess_a + 1
+                            w = g%weight
+                            ihess_ase = ihess_ase + w * diff**2
+                            totw = totw + w
                         end do
                     end associate
                 end do
             end do
 
-            if( nihess_a .gt. 0 ) then
-                err_item%RepValue = sqrt(ihess_ase / real(nihess_a))
+            if( totw .gt. 0.0d0 ) then
+                err_item%RepValue = sqrt(ihess_ase / totw)
             end if
         case default
             call ffdev_utils_exit(DEV_ERR,1,'Unsupported realm in ffdev_err_ihess_error!')

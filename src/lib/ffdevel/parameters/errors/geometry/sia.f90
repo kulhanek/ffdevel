@@ -93,9 +93,8 @@ subroutine ffdev_err_geometry_sia_summary(err_item,observable,bweight,lock,mw,al
                     if( .not. g%trg_crd_optimized .or. g%trg_crd_optfailed ) cycle
                     if( observable == SIA_RMSD .and. .not. g%trg_crd_loaded ) cycle
                     w = g%weight
-                    if( boltzmann .and. .not. sets(i)%isref ) then
+                    if( (w .eq. 1.0d0) .and. boltzmann .and. .not. sets(i)%isref ) then
                         w = w*exp(-g%trg_energy/(DEV_Rgas*sets(i)%temperature))
-                        if( sets(i)%wset ) w = 1.0d0
                     end if
 
                     ! Bound the Cartesian workspace even for all interfragment pairs.

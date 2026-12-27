@@ -139,9 +139,8 @@ subroutine ffdev_err_angle_a0_error(err_item)
                 dt = ffdev_geometry_get_angle(sets(i)%geo(j)%trg_crd,ai,aj,ak) * DEV_R2D
                 err = d0 - dt
                 w = sets(i)%geo(j)%weight
-                if( err_item%BoltzmannWeights .and. (.not. sets(i)%isref) ) then
+                if( (w .eq. 1.0d0) .and. err_item%BoltzmannWeights .and. (.not. sets(i)%isref) ) then
                     w = w * exp( -sets(i)%geo(j)%trg_energy / (DEV_Rgas*sets(i)%temperature))
-                    if( sets(i)%wset ) w = 1.0d0 ! already weighted - keep 1.0
                 end if
                 seterrangles = seterrangles + w * err**2
                 totw = totw + w
