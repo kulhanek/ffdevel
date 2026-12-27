@@ -76,6 +76,7 @@ program ihess
     allocate(jac(3*n,m),ijac(m,3*n),matrix(3*n,3*n))
     call ffdev_jacobian_calc_all(top,geo%crd,jac)
     call ffdev_jacobian_inverse(jac,ijac)
+    call check_sensitivities()
     do c=1,HC_COUNT
         matrix = reshape(parts(:,:,:,:,c),shape(matrix))
         do i=1,size(diag)
@@ -138,6 +139,56 @@ program ihess
     if( any(geo%ihess_parts(1,HC_ANGLE:) /= 0) ) error stop 'inactive terms'
 
 contains
+
+! ==============================================================================
+! subroutine check_sensitivities
+! Compare directional derivatives with independent force constant perturbations
+! of the complete projected Hessian on the current redundant geometry.
+! ==============================================================================
+
+subroutine check_sensitivities()
+
+    real(DEVDP),allocatable :: sensitivity(:,:),plus(:),minus(:)
+    real(DEVDP),parameter   :: dk = 0.1d0
+    real(DEVDP)             :: original
+    integer                 :: col,row
+    ! --------------------------------------------------------------------------
+
+    ! Map one bond and one angle type to independent parameter columns.
+    top%bond_types(1)%prm_k = 1
+    top%angle_types(1)%prm_k = 2
+    allocate(sensitivity(size(diag),2))
+    call ffdev_hessian_ihess_pgrad(top,geo,ijac,[(row,row=1,size(diag))],sensitivity)
+    if( any(geo%crd /= crd) ) error stop 'SIA changed coordinates'
+
+    ! The Hessian is linear in each force constant at fixed geometry.
+    do col=1,2
+        if( col == 1 ) then
+            original = top%bond_types(1)%k
+            top%bond_types(1)%k = original + dk
+        else
+            original = top%angle_types(1)%k
+            top%angle_types(1)%k = original + dk
+        end if
+        call ffdev_hessian_all(top,geo)
+        call ffdev_hessian_calc_ihess(top,geo)
+        plus = [geo%ihess_bonds,geo%ihess_angles]
+        if( col == 1 ) top%bond_types(1)%k = original - dk
+        if( col == 2 ) top%angle_types(1)%k = original - dk
+        call ffdev_hessian_all(top,geo)
+        call ffdev_hessian_calc_ihess(top,geo)
+        minus = [geo%ihess_bonds,geo%ihess_angles]
+        if( col == 1 ) top%bond_types(1)%k = original
+        if( col == 2 ) top%angle_types(1)%k = original
+        if( maxval(abs(sensitivity(:,col))) < 0.01d0 ) error stop 'empty sensitivity column'
+        if( maxval(abs((plus-minus)/(2*dk)-sensitivity(:,col))) > 1.0d-7 ) error stop 'Hii sensitivity'
+    end do
+    top%bond_types(1)%prm_k = 0
+    top%angle_types(1)%prm_k = 0
+    call ffdev_hessian_all(top,geo)
+    call ffdev_hessian_calc_ihess(top,geo)
+
+end subroutine check_sensitivities
 
 ! ==============================================================================
 ! function energies

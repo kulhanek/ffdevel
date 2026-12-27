@@ -24,6 +24,62 @@ use ffdev_variables
 contains
 
 ! ==============================================================================
+! subroutine ffdev_hessian_ihess_pgrad
+! Differentiate selected projected Hessian diagonals at fixed coordinates.
+! top and geo provide the parameterized topology and reference geometry (Angstrom).
+! ijac is the full internal-coordinate pseudoinverse. indices select its rows.
+! pgrad returns one row per index and one column per global parameter, in
+! kcal/mol/Angstrom**2 (bonds) or kcal/mol/rad**2 (angles) per parameter unit.
+! ==============================================================================
+
+subroutine ffdev_hessian_ihess_pgrad(top,geo,ijac,indices,pgrad)
+
+    use ffdev_topology_dat, only: TOPOLOGY
+    use ffdev_energy, only: ffdev_energy_pgrad
+
+    implicit none
+    type(TOPOLOGY),intent(inout) :: top
+    type(GEOMETRY),intent(in)    :: geo
+    real(DEVDP),intent(in)       :: ijac(:,:)
+    integer,intent(in)           :: indices(:)
+    real(DEVDP),intent(out)      :: pgrad(:,:)
+    ! -------------------------------------------
+    type(GEOMETRY)               :: work
+    real(DEVDP),allocatable      :: sample(:,:),direction(:,:)
+    real(DEVDP)                  :: scale,h
+    integer                      :: i,k
+    ! --------------------------------------------------------------------------
+
+    ! The central sample is common to all directions. Keep geo unchanged.
+    allocate(work%crd(3,geo%natoms),direction(3,geo%natoms),sample(size(pgrad,2),-2:2))
+    work%natoms = geo%natoms
+    work%crd = geo%crd
+    call ffdev_energy_pgrad(top,work,sample(:,0))
+
+    ! For a frozen pseudoinverse, v^T (dH/dp) v is the second directional
+    ! derivative of dE/dp. Scale h to a maximum Cartesian step of 0.001 Angstrom.
+    pgrad = 0.0d0
+    do i=1,size(indices)
+        direction = reshape(ijac(indices(i),:),shape(direction))
+        scale = maxval(abs(direction))
+        if( scale == 0.0d0 ) cycle
+        h = 1.0d-3/scale
+        do k=-2,2
+            if( k == 0 ) cycle
+            work%crd = geo%crd + (k*h)*direction
+            call ffdev_energy_pgrad(top,work,sample(:,k))
+        end do
+
+        ! Subtract the center before combining the two symmetric differences.
+        pgrad(i,:) = (16.0d0*((sample(:,1)-sample(:,0)) + (sample(:,-1)-sample(:,0))) &
+                      - (sample(:,2)-sample(:,0)) - (sample(:,-2)-sample(:,0)))/(12.0d0*h*h)
+    end do
+    deallocate(work%crd)
+
+end subroutine ffdev_hessian_ihess_pgrad
+
+
+! ==============================================================================
 ! subroutine ffdev_hessian_all
 ! ==============================================================================
 

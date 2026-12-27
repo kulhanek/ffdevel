@@ -66,19 +66,48 @@ def check_tables(log, expected):
     assert found == expected*4, found
 
 
-def run(bond="", angle="", only="on", summary="on", threads=1):
+def check_sia(report):
+    """Check selected topology indices, weighted RMSE scaling and combined rank."""
+    assert "# Combined rank = 2 of 2" in report
+    assert report.count("Geometry relaxation omitted.") == 2
+    for column, (realm, indices) in enumerate((("Bonds", [2, 4, 6, 9]), ("Angles", [5]))):
+        section = report.split(f"# IH({realm}) (fixed-geometry approximation)", 1)[1]
+        assert f"rows = {4*len(indices)}, columns = 2" in section.split("# Global ID")[0]
+        lines = section.split("# Global ID", 1)[1].splitlines()[1:]
+        # Both sets have the same two geometries, with weights 1 and 4.
+        normalizer = 10*len(indices)
+        first = {}
+        for target in (1, 2):
+            for point in (1, 2):
+                for index in indices:
+                    fields = lines.pop(0).split()
+                    assert list(map(int, fields[:3])) == [target, point, index]
+                    values = list(map(float, fields[3:]))
+                    assert len(values) == 2
+                    if target == 1:
+                        first[point, index] = values
+                        assert abs(values[column]*normalizer**0.5 - 1) < 0.05
+                    else:
+                        for value, reference in zip(values, first[point, index]):
+                            assert abs(value - 2*reference) < 1e-7
+
+
+def run(bond="", angle="", only="on", summary="on", threads=1, sia=False):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         (work / "sys.stop").symlink_to(diphosphate / "sys.stop")
         (work / "points").write_text("".join(points[:2]))
         targets = "{TARGETS}\n"
         for name in ("first", "second"):
-            targets += f"[SET]\nname {name}\ntopology sys.stop\npoints points\n"
+            weight = 4 if sia and name == "second" else 1
+            targets += f"[SET]\nname {name}\ntopology sys.stop\npoints points {weight}\n"
         (work / "targets").write_text(targets)
         ctrl = "{FFPARAMS}\n[control]\nverbosity 0\nseed 22\n{FFERROR}\n"
         expected = []
         for realm, option in (("Bond", bond), ("Angle", angle)):
             ctrl += f"[ihess]\nenabled on\nsummary {summary}\nonlyffopt {only}\nrealm {realm.lower()}_k\n"
+            if sia:
+                ctrl += "sia on\nsia_matrix on\n"
             if option:
                 ctrl += f"decomposition {option}\n"
             if option == summary == "on":
@@ -102,6 +131,11 @@ nruns 1
                                 env=dict(os.environ, OMP_NUM_THREADS=str(threads)),
                                 stdout=subprocess.PIPE, text=True)
         assert result.returncode == 0, result.stdout[-1500:]
+        if sia:
+            reports = list((work / "03.sumlogs").glob("*.sia"))
+            assert len(reports) == 3
+            for report in reports:
+                check_sia(report.read_text())
         logs = {}
         for path in (work / "03.sumlogs").glob("*.log"):
             log = path.read_text()
@@ -123,3 +157,5 @@ for name, log in both.items():
 run("on", "off", only="off")
 run("off", "on")
 run("on", "on", summary="off")
+
+run(sia=True)

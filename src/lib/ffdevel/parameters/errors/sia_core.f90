@@ -30,6 +30,7 @@ integer,parameter,public :: SIA_CONSTRAINT_FAILURE = -5
 public :: ffdev_sia_parameter_label
 public :: ffdev_sia_init, ffdev_sia_add_block, ffdev_sia_report
 public :: ffdev_sia_geometry_response, ffdev_sia_geometry_block
+public :: ffdev_sia_ihess_block
 public :: ffdev_sia_energy_row, ffdev_sia_gradient_block
 
 contains
@@ -143,6 +144,49 @@ subroutine ffdev_sia_add_block(sia,block,iset,igeo,folded)
     sia%nrows = last
 
 end subroutine ffdev_sia_add_block
+
+! ==============================================================================
+! subroutine ffdev_sia_ihess_block
+! Append weighted internal Hessian rows to sia for topology top and geometry
+! geo (identified by iset and igeo). indices are full internal indices and
+! offset converts them to bond or angle numbers for the matrix report.
+! ==============================================================================
+
+subroutine ffdev_sia_ihess_block(sia,top,geo,iset,igeo,indices,offset)
+
+    use ffdev_jacobian, only: ffdev_jacobian_calc_all, ffdev_jacobian_inverse
+    use ffdev_hessian, only: ffdev_hessian_ihess_pgrad
+
+    type(SIA_TYPE),intent(inout) :: sia
+    type(TOPOLOGY),intent(inout) :: top
+    type(GEOMETRY),intent(in)    :: geo
+    integer,intent(in)           :: iset,igeo,indices(:),offset
+    ! -------------------------------------------
+    real(DEVDP),allocatable      :: jac(:,:),ijac(:,:),block(:,:)
+    integer                      :: m,n,first
+    ! --------------------------------------------------------------------------
+
+    if( size(indices) == 0 .or. size(sia%ids) == 0 ) return
+    sia%numerical = .true.
+    if( geo%weight < 0.0d0 ) sia%negative_weight = .true.
+    if( sia%negative_weight .or. geo%weight == 0.0d0 ) return
+
+    ! Include even unselected coordinates in the redundant projection basis.
+    m = 3*top%natoms
+    n = top%nbonds + top%nangles + top%ndihedrals
+    allocate(jac(m,n),ijac(n,m),block(size(indices),size(sia%column)))
+    jac = 0.0d0
+    call ffdev_jacobian_calc_all(top,geo%crd,jac)
+    call ffdev_jacobian_inverse(jac,ijac)
+    call ffdev_hessian_ihess_pgrad(top,geo,ijac,indices,block)
+
+    ! Preserve topology numbering when OnlyFFOpt excludes some components.
+    first = sia%nrows + 1
+    block = sqrt(geo%weight)*block
+    call ffdev_sia_add_block(sia,block,iset,igeo)
+    sia%source(3,first:sia%nrows) = indices - offset
+
+end subroutine ffdev_sia_ihess_block
 
 ! ==============================================================================
 ! subroutine ffdev_sia_gradient_block
@@ -427,14 +471,18 @@ end function ffdev_sia_parameter_label
 
 ! ==============================================================================
 ! subroutine ffdev_sia_report
+! Report weighted rows from sia under title, divided by sqrt(normalizer).
+! print_matrix requests individual rows. summary receives the combined-analysis
+! data, and method optionally describes the numerical differentiation scheme.
 ! ==============================================================================
 
-subroutine ffdev_sia_report(sia,title,normalizer,print_matrix,summary)
+subroutine ffdev_sia_report(sia,title,normalizer,print_matrix,summary,method)
 
     implicit none
     type(SIA_TYPE),intent(in)               :: sia
     character(*),intent(in)                 :: title
     real(DEVDP),intent(in)                  :: normalizer
+    character(*),optional,intent(in)        :: method  ! numerical method for the report
     logical,optional,intent(in)             :: print_matrix
     type(SIA_BLOCK),optional,intent(out)    :: summary
     ! --------------------------------------------
@@ -470,7 +518,9 @@ subroutine ffdev_sia_report(sia,title,normalizer,print_matrix,summary)
         return
     end if
 
-    if( sia%numerical .and. .not. sia%relaxed ) then
+    if( present(method) ) then
+        write(DEV_OUT,'(2a)') '# ',method
+    else if( sia%numerical .and. .not. sia%relaxed ) then
         write(DEV_OUT,'(a)') '# Central coordinate differences (h = 1e-5 Angstrom). Projection noise cutoff = sqrt(epsilon).'
     end if
     ! LAPACK overwrites its input. Keep the unnormalized rows reusable.

@@ -36,6 +36,7 @@ type, extends(ErrorFceType) :: TypeEFTIHess
         procedure   :: setup_domains_errfce     => ffdev_err_ihess_setup_domains_errfce
         procedure   :: calc_errfce              => ffdev_err_ihess_error
         procedure   :: print_pts_summary_errfce => ffdev_err_ihess_summary
+        procedure   :: print_sia_summary_errfce => ffdev_err_ihess_sia
 end type TypeEFTIHess
 
 contains
@@ -276,6 +277,72 @@ subroutine ffdev_err_ihess_summary(err_item,top,geo,printsum)
     end select
 
 end subroutine ffdev_err_ihess_summary
+
+! ==============================================================================
+! subroutine ffdev_err_ihess_sia
+! Report fixed-geometry sensitivities for the realm and selection in err_item
+! and store the weighted rows in err_item for combined analysis.
+! ==============================================================================
+
+subroutine ffdev_err_ihess_sia(err_item)
+
+    use ffdev_targetset_dat, only: sets,nsets
+    use ffdev_parameters_dat, only: REALM_BOND_K, REALM_ANGLE_K
+    use ffdev_sia_dat, only: SIA_TYPE
+    use ffdev_sia_core, only: ffdev_sia_init, ffdev_sia_ihess_block, ffdev_sia_report
+
+    implicit none
+    class(TypeEFTIHess)               :: err_item
+    ! -------------------------------------------
+    type(SIA_TYPE)                    :: sia
+    integer,allocatable               :: indices(:)
+    integer                           :: s,i,j,n,offset
+    real(DEVDP)                       :: totw
+    ! --------------------------------------------------------------------------
+
+    call ffdev_sia_init(sia)
+    totw = 0.0d0
+    do s=1,nsets
+        if( .not. err_item%is_set_selected(s) ) cycle
+
+        ! Select the same observations as the penalty once per topology.
+        associate(top => sets(s)%top)
+            allocate(indices(max(top%nbonds,top%nangles)))
+            n = 0
+            offset = 0
+            select case(err_item%Realm)
+                case(REALM_BOND_K)
+                    do i=1,top%nbonds
+                        if( err_item%OnlyFFOpt .and. .not. top%bond_types(top%bonds(i)%bt)%ffoptactive ) cycle
+                        n = n+1
+                        indices(n) = i
+                    end do
+                case(REALM_ANGLE_K)
+                    offset = top%nbonds
+                    do i=1,top%nangles
+                        if( err_item%OnlyFFOpt .and. .not. top%angle_types(top%angles(i)%at)%ffoptactive ) cycle
+                        n = n+1
+                        indices(n) = offset+i
+                    end do
+            end select
+
+            ! Each selected diagonal contributes one geometry weight to the RMSE.
+            do j=1,sets(s)%ngeos
+                associate(g => sets(s)%geo(j))
+                    if( .not. g%trg_ihess_loaded ) cycle
+                    totw = totw + n*g%weight
+                    call ffdev_sia_ihess_block(sia,top,g,s,j,indices(:n),offset)
+                end associate
+            end do
+            deallocate(indices)
+        end associate
+    end do
+
+    call ffdev_sia_report(sia,trim(err_item%Title)//' (fixed-geometry approximation)',totw, &
+                          err_item%PrintSIAMatrix,err_item%SIAInfo, &
+                          'Five-point directional differences (max Cartesian step 0.001 Angstrom). Geometry relaxation omitted.')
+
+end subroutine ffdev_err_ihess_sia
 
 ! ------------------------------------------------------------------------------
 
