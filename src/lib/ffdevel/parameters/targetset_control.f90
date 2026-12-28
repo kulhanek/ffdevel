@@ -37,7 +37,7 @@ contains
 ! subroutine ffdev_targetset_ctrl
 !
 ! Read and preprocess target sets from fin. allow_nopoints permits empty sets.
-! Optional records returns the file positions of the input points.
+! Optional records returns the file positions of the retained points.
 ! ==============================================================================
 
 subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
@@ -50,14 +50,18 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
     use ffdev_solvents_dat
 
     implicit none
-    type(PRMFILE_TYPE)          :: fin
-    logical                     :: allow_nopoints
-    type(set_records),optional,allocatable,intent(out) :: records(:)
+    type(PRMFILE_TYPE)                                  :: fin
+    logical                                             :: allow_nopoints
+    type(set_records),optional,allocatable,intent(out)  :: records(:)
     ! --------------------------------------------
-    character(PRMFILE_MAX_PATH) :: string,topin,key,geoname,sweight,field,wmode,solname
-    integer                     :: i,j,k,l,alloc_status,minj,npoints,ai
-    logical                     :: data_avail,rst,shift2zero,stream
-    real(DEVDP)                 :: minenergy,weight,deftemperature,maxene,relative_energy
+    character(PRMFILE_MAX_PATH)     :: string,topin,key,geoname,sweight,field,wmode,solname
+    integer                         :: i,j,k,l,alloc_status,minj,npoints,ai
+    logical                         :: data_avail,rst,shift2zero,stream
+    real(DEVDP)                     :: minenergy,weight,deftemperature,maxene,relative_energy
+    logical,allocatable             :: excluded(:)
+    type(GEOMETRY),pointer          :: kept_geos(:)
+    type(point_record),allocatable  :: kept_records(:)
+    integer                         :: nkept
     ! --------------------------------------------------------------------------
 
     ! employed in weights by Boltzmann
@@ -598,19 +602,57 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
             write(DEV_OUT,310) maxene
             write(DEV_OUT,312)
             write(DEV_OUT,313)
-            k=0
+            allocate(excluded(sets(i)%ngeos))
+            excluded = .false.
             do j=1,sets(i)%ngeos
                 if( .not. sets(i)%geo(j)%trg_ene_loaded ) cycle
                 relative_energy = sets(i)%geo(j)%trg_energy - sets(i)%geo(minj)%trg_energy
                 if( relative_energy .gt. maxene ) then
-                    sets(i)%geo(j)%weight = 0.0d0
-                    write(DEV_OUT,315) j,sets(i)%geo(j)%weight,relative_energy
-                    k = k + 1
+                    excluded(j) = .true.
+                    write(DEV_OUT,315) j,relative_energy
                 end if
             end do
             write(DEV_OUT,313)
-            write(DEV_OUT,*)
-            write(DEV_OUT,316) k 
+            write(DEV_OUT,316) count(excluded)
+
+            ! Preserve input order and keep the original file positions aligned.
+            nkept = sets(i)%ngeos - count(excluded)
+            if( nkept .lt. sets(i)%ngeos ) then
+                allocate(kept_geos(nkept))
+                if( present(records) ) allocate(kept_records(nkept))
+                k = 0
+                do j=1,sets(i)%ngeos
+                    if( excluded(j) ) then
+                        call ffdev_geometry_destroy(sets(i)%geo(j))
+                        cycle
+                    end if
+
+                    k = k + 1
+                    kept_geos(k) = sets(i)%geo(j)
+                    kept_geos(k)%id = k
+                    if( j .eq. minj ) sets(i)%mineneid = k
+                    if( present(records) ) kept_records(k) = records(i)%point(j)
+                end do
+
+                ! Assignment shares pointer targets. Only destroy excluded points.
+                deallocate(sets(i)%geo)
+                sets(i)%geo => kept_geos
+                sets(i)%ngeos = nkept
+                if( present(records) ) call move_alloc(kept_records,records(i)%point)
+            end if
+
+            if( count(excluded) .gt. 0 ) then
+                write(DEV_OUT,*)
+                write(DEV_OUT,309) sets(i)%ngeos
+                write(DEV_OUT,*)
+                call ffdev_geometry_info_point_header(GEO_INFO_RELENERGY)
+                do j=1,sets(i)%ngeos
+                    if( .not. sets(i)%geo(j)%trg_ene_loaded ) cycle
+                    call ffdev_geometry_info_point(sets(i)%geo(j),GEO_INFO_RELENERGY)
+                end do
+            end if
+
+            deallocate(excluded)
         end if
 
         i = i + 1
@@ -664,12 +706,13 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
 300 format('Minimum energy point #',I5.5,' has energy ',F20.4)
 305 format('Subtracting energy of reference states ...')
 308 format('Shifting minimum to zero ...')
+309 format('Final list: Number of target points     = ',I6)
 
-310 format('# maxene filter: if rel_ene > ',F10.3,' then weight = 0.0')
-312 format('#   ID Weight    Rel. energy')
-313 format('# ---- ------ --------------')
-315 format(I6,1X,F6.3,1X,F14.4)
-316 format('Number of exluded points: ',I6) 
+310 format('# Filter: maxene',/'# if rel_ene > ',F10.3,' then remove point')
+312 format('#   ID    Rel. energy')
+313 format('# ---- --------------')
+315 format(I6,1X,F14.4)
+316 format('# Number of removed points: ',I6)
 
 end subroutine ffdev_targetset_ctrl
 

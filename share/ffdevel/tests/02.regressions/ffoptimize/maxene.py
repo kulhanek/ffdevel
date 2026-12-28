@@ -35,9 +35,10 @@ points data.pts
 """)
         log = subprocess.check_output([exe, "targets", "ctrl"], cwd=work, text=True,
                                       env=dict(os.environ, OMP_NUM_THREADS="1"))
-        marker = "# maxene filter:"
+        marker = "# Filter: maxene\n"
+        final = "Final list: Number of target points"
         if cutoff < 0:
-            assert marker not in log
+            assert marker not in log and final not in log
             continue
 
         # The filter lists only points strictly above the cutoff.
@@ -45,15 +46,16 @@ points data.pts
         header, _, separator, *lines = report.splitlines()
         assert float(header.split(">")[1].split()[0]) == cutoff
         end = lines.index(separator)
-        excluded = [(int(point), float(weight), float(energy))
-                    for point, weight, energy in (row.split() for row in lines[:end])]
-        expected = [(point, 0, energy) for point, energy in enumerate((2, 0, 3), 1)
+        excluded = [(int(point), float(energy))
+                    for point, energy in (row.split() for row in lines[:end])]
+        expected = [(point, energy) for point, energy in enumerate((2, 0, 3), 1)
                     if energy > cutoff]
         assert excluded == expected
-        count = next(line for line in lines[end + 1:] if line.strip())
+        count = lines[end + 1]
+        assert count.startswith("# Number of removed points:")
         assert int(count.split(":")[-1]) == len(expected)
 
-        # Retained points appear only in the preceding point tables.
+        # Use the last pre-filter table to check retained weights.
         weights = {int(row[0]): float(row[2]) for row in map(str.split, before.splitlines())
                    if len(row) > 2 and row[1].startswith("data.pts:")}
         assert weights[2] == 1
@@ -61,3 +63,17 @@ points data.pts
             assert 0 < weights[1] < 1
         else:
             assert weights[1] == 1
+
+        # Only a reduced set gets a final table. IDs change, source names do not.
+        if not expected:
+            assert final not in report
+            continue
+        kept = [point for point, energy in enumerate((2, 0, 3), 1) if energy <= cutoff]
+        summary, table = report.split(final, 1)[1].split("\n", 1)
+        assert int(summary.split("=")[1]) == len(kept)
+        rows = [row.split() for row in table.strip().split("\n\n", 1)[0].splitlines()
+                if not row.startswith("#")]
+        assert [(int(row[0]), row[1], float(row[2])) for row in rows] == [
+            (index, f"data.pts:{point:05d}", weights[point])
+            for index, point in enumerate(kept, 1)
+        ]
