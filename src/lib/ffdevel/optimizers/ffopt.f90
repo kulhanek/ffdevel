@@ -61,6 +61,16 @@ interface
         real(8)         :: v
     end subroutine nlo_set_ftol_abs
 
+    ! ==========================================================================
+    ! nlo_set_xtol_rel sets relative parameter tolerance v for optimizer id.
+    ! ret receives the NLopt status code.
+    ! ==========================================================================
+    subroutine nlo_set_xtol_rel(ret,id,v)
+        integer(4),intent(out)  :: ret
+        integer(8),intent(in)   :: id
+        real(8),intent(in)      :: v
+    end subroutine nlo_set_xtol_rel
+
     subroutine nlo_set_lower_bounds(ret,id,v)
         integer(4)      :: ret
         integer(8)      :: id
@@ -154,6 +164,7 @@ subroutine ffdev_ffopt_set_default()
 
 ! === [NLOPT] ==================================================================
     NLOpt_Method        = NLOPT_LN_COBYLA
+    NLOpt_XTolRel       = 1.0d-8
     NLOpt_InitialStep   = 0.1d0
     NLOpt_SingleIStep   = .false.
 
@@ -749,6 +760,7 @@ end subroutine opt_lbfgs
 
 !===============================================================================
 ! subroutine opt_nlopt
+! Optimize the active force field parameters using the configured NLopt method.
 !===============================================================================
 
 subroutine opt_nlopt
@@ -773,6 +785,15 @@ subroutine opt_nlopt
     call nlo_set_maxeval(ires, NLoptID, NOptSteps)
     call nlo_set_stopval(ires,NLoptID,real(0.0,DEVDP))
     call nlo_set_ftol_abs(ires, NLoptID, real(MinErrorChange,DEVDP))
+
+    ! COBYLA can keep shrinking its trust region when a flat objective never
+    ! improves enough to trigger the objective change test.
+    if( NLOpt_XTolRel .gt. 0.0d0 ) then
+        call nlo_set_xtol_rel(ires,NLoptID,NLOpt_XTolRel)
+        if( ires .ne. NLOPT_SUCCESS ) then
+            call ffdev_utils_exit(DEV_ERR,1,'Unable to set NLopt relative parameter tolerance!')
+        end if
+    end if
 
     ! allocate working array
     allocate(tmp_lb(nactparms),tmp_ub(nactparms),tmp_xg(nactparms), &
@@ -864,9 +885,14 @@ end subroutine opt_nlopt
 
 !===============================================================================
 ! subroutine opt_nlopt_fce
+! Evaluate the objective value for n trial parameters x and increment istep.
+! Return the gradient in grad when need_gradient is positive.
 !===============================================================================
 
 subroutine opt_nlopt_fce(value, n, x, grad, need_gradient, istep)
+
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use ffdev_utils, only: ffdev_utils_exit
 
     use ffdev_ffopt_dat
     use ffdev_errors_dat
@@ -887,6 +913,11 @@ subroutine opt_nlopt_fce(value, n, x, grad, need_gradient, istep)
     istep = istep + 1
     FFOptFceEvals = FFOptFceEvals + 1
 
+    ! Reject invalid proposals before they reach geometry optimization.
+    if( .not. all(ieee_is_finite(x)) ) then
+        write(DEV_OUT,'(a,i0)') 'Nonfinite NLopt trial parameters at evaluation ',istep
+        call ffdev_utils_exit(DEV_ERR,1,'Invalid trial parameters in opt_nlopt_fce!')
+    end if
     FFParams(:) = x(:)
 
     if( need_gradient .gt. 0 ) then

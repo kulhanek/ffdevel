@@ -348,8 +348,13 @@ end subroutine read_lbfgs_method
 !===============================================================================
 !-------------------------------------------------------------------------------
 !===============================================================================
+! subroutine read_nlopt_method
+! Read NLopt settings from the control file fin.
+!===============================================================================
 
 subroutine read_nlopt_method(fin)
+
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
 
     use prmfile
     use ffdev_ffopt_dat
@@ -385,6 +390,7 @@ subroutine read_nlopt_method(fin)
         end select
         write(DEV_OUT,35) NLOpt_InitialStep
         write(DEV_OUT,45) prmfile_onoff(NLOpt_SingleIStep)
+        write(DEV_OUT,55) NLOpt_XTolRel
         return
     end if
 
@@ -435,6 +441,20 @@ subroutine read_nlopt_method(fin)
         end select
     end if
 
+    ! Preserve the original stopping criteria for other algorithms.
+    if( NLOpt_Method .ne. NLOPT_LN_COBYLA ) NLOpt_XTolRel = 0.0d0
+    if( prmfile_get_real8_by_key(fin,'xtol_rel',NLOpt_XTolRel) ) then
+        ! Avoid comparing NaN with zero when floating-point traps are enabled.
+        if( .not. ieee_is_finite(NLOpt_XTolRel) ) then
+            call ffdev_utils_exit(DEV_ERR,1,'xtol_rel must be finite!')
+        else if( NLOpt_XTolRel .le. 0.0d0 ) then
+            call ffdev_utils_exit(DEV_ERR,1,'xtol_rel must be positive!')
+        end if
+        write(DEV_OUT,50) NLOpt_XTolRel
+    else
+        write(DEV_OUT,55) NLOpt_XTolRel
+    end if
+
     if( prmfile_get_real8_by_key(fin,'initialstep', NLOpt_InitialStep)) then
         write(DEV_OUT,30) NLOpt_InitialStep
     else
@@ -456,6 +476,9 @@ subroutine read_nlopt_method(fin)
  35  format ('Initial step (initialstep)             = ',f12.7,'                  (default)')
  40  format ('Use single step setup (single_istep)   = ',a12)
  45  format ('Use single step setup (single_istep)   = ',a12,'                  (default)')
+
+ 50  format ('Relative parameter tolerance (xtol_rel) = ',es12.5)
+ 55  format ('Relative parameter tolerance (xtol_rel) = ',es12.5,'                  (default)')
 
 end subroutine read_nlopt_method
 

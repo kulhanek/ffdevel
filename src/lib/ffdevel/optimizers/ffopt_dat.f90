@@ -64,6 +64,7 @@ integer         :: NumberOfCorrections
 integer(8)      :: NLoptID
 integer         :: NLOpt_Method
 real(DEVDP)     :: NLOpt_InitialStep
+real(DEVDP)     :: NLOpt_XTolRel       ! Dimensionless relative parameter tolerance
 logical         :: NLOpt_SingleIStep
 
 ! === [Shark] ==================================================================

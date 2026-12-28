@@ -9,6 +9,16 @@ ffoptimize \- evaluate and optimize force-field parameters
 .B ffoptimize
 evaluates force-field parameters against target data and runs the
 optimization steps specified in the control file.
+.SH NLOPT STOPPING CRITERIA
+For method nlopt in the {FFOPT} group, the [nlopt] section accepts
+.B xtol_rel
+as a finite, positive relative parameter tolerance.
+COBYLA defaults to 1e-8 so that it can stop when the objective is flat
+and the trust region has shrunk to this fraction of its initial radius.
+Other NLopt algorithms leave this tolerance disabled unless specified.
+The objective change tolerance
+.B minerrorchange
+in [minimize] remains independent.
 .SH INTERNAL HESSIAN SUMMARY
 In the {FFERROR} group, each [ihess] section controls one realm.
 For example, to inspect the curvature of fitted angles, use

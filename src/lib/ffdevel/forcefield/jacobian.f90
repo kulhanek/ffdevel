@@ -118,10 +118,14 @@ subroutine ffdev_jacobian_calc_all(top,crd,jac)
 end subroutine ffdev_jacobian_calc_all
 
 ! ==============================================================================
-! subroutine ffdev_jacobian_inverse(jac,ijac)
+! subroutine ffdev_jacobian_inverse(jac,ijac,rcond)
+! Compute the pseudoinverse ijac of the Cartesian derivative matrix jac.
+! Optional rcond sets a relative lower cutoff for retained singular values.
 ! ==============================================================================
 
 subroutine ffdev_jacobian_inverse(jac, ijac, rcond)
+
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
 
     use ffdev_topology_dat
     use ffdev_utils
@@ -148,6 +152,11 @@ subroutine ffdev_jacobian_inverse(jac, ijac, rcond)
 
     if (k == 0) return
 
+    ! LAPACK may report nonconvergence for invalid input.
+    if( .not. all(ieee_is_finite(jac)) ) then
+        call ffdev_utils_exit(DEV_ERR,1,'Nonfinite Jacobian in ffdev_jacobian_inverse!')
+    end if
+
     ! Thin SVD avoids a square 3N by 3N matrix for a small number of CVs.
     allocate(a(m,n), u(m,k), vt(k,n), sig(k), &
              iwork(8*k), work(1), stat=alloc_stat)
@@ -165,6 +174,7 @@ subroutine ffdev_jacobian_inverse(jac, ijac, rcond)
     lwork = -1
     call dgesdd('S', m, n, a, m, sig, u, m, vt, k, work, lwork, iwork, info)
     if (info .ne. 0) then
+       write(DEV_OUT,'(a,i0)') 'DGESDD workspace query INFO = ',info
        call ffdev_utils_exit(DEV_ERR,1,'Unable to query workspace in ffdev_jacobian_inverse!')
     end if
 
@@ -179,6 +189,7 @@ subroutine ffdev_jacobian_inverse(jac, ijac, rcond)
     a = jac
     call dgesdd('S', m, n, a, m, sig, u, m, vt, k, work, lwork, iwork, info)
     if (info .ne. 0) then
+       write(DEV_OUT,'(a,i0)') 'DGESDD INFO = ',info
        call ffdev_utils_exit(DEV_ERR,1,'SVD failed in ffdev_jacobian_inverse!')
     end if
 
