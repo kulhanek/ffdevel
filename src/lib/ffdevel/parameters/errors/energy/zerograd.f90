@@ -113,27 +113,29 @@ subroutine ffdev_err_zerograd_error(err_item)
     class(TypeEFTZeroGrad) :: err_item
     ! --------------------------------------------
     integer             :: i,j
-    real(DEVDP)         :: grms,totgrms,nele
+    real(DEVDP)         :: grms,totgrms,totw,w
     ! --------------------------------------------------------------------------
 
     err_item%RepValue = 0.0d0
 
-    nele = 0
+    totw = 0
     totgrms = 0.0d0
     do i=1,nsets
         if( .not. err_item%is_set_selected(i) ) cycle
         if( sets(i)%top%natoms .le. 1 ) cycle       ! at least two atoms for gradient
 
         do j=1,sets(i)%ngeos
+            w = err_item%get_pts_weight(i,j)
+            if( w == 0.0d0 ) cycle
             if( sets(i)%geo(j)%trg_crd_optimized ) cycle
             grms = ffdev_err_zerograd_grms(sets(i)%geo(j))
-            totgrms = totgrms + sets(i)%geo(j)%weight * grms ** 2
-            nele = nele + 1
+            totgrms = totgrms + w * grms ** 2
+            totw = totw + w
         end do
     end do
 
-    if( nele.gt. 0 ) then
-        err_item%RepValue = sqrt(totgrms/nele)
+    if( totw.gt. 0 ) then
+        err_item%RepValue = sqrt(totgrms/totw)
     end if
 
 end subroutine ffdev_err_zerograd_error
@@ -149,7 +151,7 @@ subroutine ffdev_err_zerograd_summary(err_item)
 
     implicit none
     class(TypeEFTZeroGrad) :: err_item
-    real(DEVDP)         :: grms,totgrms,totw
+    real(DEVDP)         :: grms,totgrms,totw,w
     integer             :: i,j
     logical             :: printsum
 
@@ -162,6 +164,8 @@ subroutine ffdev_err_zerograd_summary(err_item)
         if( sets(i)%top%natoms .le. 1 ) cycle       ! at least two atoms for gradient
 
         do j=1,sets(i)%ngeos
+            w = err_item%get_pts_weight(i,j)
+            if( w == 0.0d0 ) cycle
             if( sets(i)%geo(j)%trg_crd_optimized ) cycle
             grms = ffdev_err_zerograd_grms(sets(i)%geo(j))
             if( .not. printsum ) then
@@ -171,9 +175,9 @@ subroutine ffdev_err_zerograd_summary(err_item)
                 write(DEV_OUT,20)
                 printsum = .true.
             end if
-            totgrms = totgrms + sets(i)%geo(j)%weight * grms ** 2
-            totw = totw + sets(i)%geo(j)%weight
-            write(DEV_OUT,30) i, j, sets(i)%geo(j)%weight, grms
+            totgrms = totgrms + w * grms ** 2
+            totw = totw + w
+            write(DEV_OUT,30) i, j, w, grms
         end do
         if( any(.not. sets(i)%geo(:)%trg_crd_optimized) ) write(DEV_OUT,20)
     end do
@@ -206,24 +210,26 @@ subroutine ffdev_err_zerograd_sia(err_item)
     class(TypeEFTZeroGrad) :: err_item
     type(SIA_TYPE) :: sia
     real(DEVDP),allocatable :: basis(:,:)
-    real(DEVDP) :: grms
-    integer :: i,j,nele
+    real(DEVDP) :: grms,totw,w
+    integer :: i,j
 
     call ffdev_sia_init(sia)
-    nele = 0
+    totw = 0
     do i=1,nsets
         if( .not. err_item%is_set_selected(i) ) cycle
         if( sets(i)%top%natoms <= 1 ) cycle
         do j=1,sets(i)%ngeos
+            w = err_item%get_pts_weight(i,j)
+            if( w == 0.0d0 ) cycle
             associate(g => sets(i)%geo(j))
                 if( g%trg_crd_optimized ) cycle
-                nele = nele+1
+                totw = totw+w
                 grms = ffdev_err_zerograd_grms(g,basis)
-                call ffdev_sia_gradient_block(sia,sets(i)%top,g,i,j,3*g%natoms,basis=basis)
+                call ffdev_sia_gradient_block(sia,sets(i)%top,g,i,j,3*g%natoms,w,basis=basis)
             end associate
         end do
     end do
-    call ffdev_sia_report(sia,'ZeroGrad (Cartesian components)',real(nele,DEVDP), &
+    call ffdev_sia_report(sia,'ZeroGrad (Cartesian components)',totw, &
                             err_item%PrintSIAMatrix,err_item%SIAInfo)
 
 end subroutine ffdev_err_zerograd_sia

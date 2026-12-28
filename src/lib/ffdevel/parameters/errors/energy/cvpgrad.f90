@@ -204,8 +204,11 @@ subroutine ffdev_err_cvpgrad_generalized(geo,mm,valid,transform)
 end subroutine ffdev_err_cvpgrad_generalized
 
 ! ==============================================================================
+! subroutine ffdev_err_cvpgrad_print_cvs
+! Print generalized gradients mm and target values for geo (iset,igeo) with effective weight w.
+! ==============================================================================
 
-subroutine ffdev_err_cvpgrad_print_cvs(geo,iset,igeo,mm)
+subroutine ffdev_err_cvpgrad_print_cvs(geo,iset,igeo,mm,w)
 
     use ffdev_geometry, only: GEOMETRY,ffdev_geometry_get_dihedral_deviation
     use ffdev_restraints, only: ffdev_restraints_cv_value
@@ -213,7 +216,7 @@ subroutine ffdev_err_cvpgrad_print_cvs(geo,iset,igeo,mm)
     implicit none
     type(GEOMETRY),intent(in) :: geo
     integer,intent(in)        :: iset,igeo
-    real(DEVDP),intent(in)    :: mm(:)
+    real(DEVDP),intent(in)    :: mm(:),w
     real(DEVDP)               :: xqm,xmm,delta,scale
     integer                   :: k
 
@@ -224,7 +227,7 @@ subroutine ffdev_err_cvpgrad_print_cvs(geo,iset,igeo,mm)
             delta = xmm-xqm
             if( rst%cvtype == 'D' ) delta = ffdev_geometry_get_dihedral_deviation(xmm,xqm)
             scale = merge(1.0d0,DEV_R2D,rst%cvtype == 'B')
-            write(DEV_OUT,10) iset,igeo,geo%weight,k,trim(rst%cvtype), &
+            write(DEV_OUT,10) iset,igeo,w,k,trim(rst%cvtype), &
                               xqm*scale,xmm*scale,delta*scale,qm,mm(k),mm(k)-qm
         end associate
     end do
@@ -292,8 +295,8 @@ subroutine ffdev_err_cvpgrad_evaluate(err_item,value,printsum,analyze)
     real(DEVDP),allocatable :: transform(:,:)
     logical :: do_sia,valid
     integer :: denom
-    integer                 :: i,j,n,count,missing,failed,undefined
-    real(DEVDP)             :: mm,qm,diff
+    integer                 :: i,j,n,missing,failed,undefined
+    real(DEVDP)             :: mm,qm,diff,w,totw
 
     ! --------------------------------------------------------------------------
 
@@ -302,7 +305,7 @@ subroutine ffdev_err_cvpgrad_evaluate(err_item,value,printsum,analyze)
     do_sia = .false.
     if( present(analyze) ) do_sia = analyze
     if( do_sia ) call ffdev_sia_init(sia)
-    count = 0
+    totw = 0.0d0
     missing = 0
     failed = 0
     undefined = 0
@@ -324,6 +327,8 @@ subroutine ffdev_err_cvpgrad_evaluate(err_item,value,printsum,analyze)
         if( sets(i)%top%natoms <= 1 ) cycle
         do j=1,sets(i)%ngeos
             associate(geo => sets(i)%geo(j))
+                w = err_item%get_pts_weight(i,j)
+                if( w == 0.0d0 ) cycle
                 if( geo%nrst <= 0 ) cycle
                 if( .not. generalized .and. geo%trg_crd_optimized ) cycle
                 if( generalized .and. geo%trg_crd_optfailed ) then
@@ -349,7 +354,7 @@ subroutine ffdev_err_cvpgrad_evaluate(err_item,value,printsum,analyze)
                             cycle
                         end if
                         diff = sqrt(sum((cvmm-geo%trg_cv_grad)**2)/geo%nrst)
-                        if( printsum ) call ffdev_err_cvpgrad_print_cvs(geo,i,j,cvmm)
+                        if( printsum ) call ffdev_err_cvpgrad_print_cvs(geo,i,j,cvmm,w)
                     end block
                 else
                     if( do_sia ) then
@@ -359,16 +364,16 @@ subroutine ffdev_err_cvpgrad_evaluate(err_item,value,printsum,analyze)
                         call ffdev_err_cvpgrad_project(geo,mm,qm,diff,n)
                     end if
                     if( n == 0 ) cycle
-                    if( printsum ) write(DEV_OUT,30) i,j,geo%weight,n,mm,qm,diff
+                    if( printsum ) write(DEV_OUT,30) i,j,w,n,mm,qm,diff
                 end if
-                if( do_sia ) call ffdev_sia_gradient_block(sia,sets(i)%top,geo,i,j,denom,transform=transform)
-                value = value + geo%weight*diff**2
-                count = count + 1
+                if( do_sia ) call ffdev_sia_gradient_block(sia,sets(i)%top,geo,i,j,denom,w,transform=transform)
+                value = value + w*diff**2
+                totw = totw + w
             end associate
         end do
     end do
 
-    if( count > 0 ) value = sqrt(value/count)
+    if( totw > 0 ) value = sqrt(value/totw)
     if( printsum ) then
         if( .not. generalized ) write(DEV_OUT,20)
         if( failed > 0 ) write(DEV_OUT,75) failed
@@ -380,16 +385,16 @@ subroutine ffdev_err_cvpgrad_evaluate(err_item,value,printsum,analyze)
                 write(DEV_OUT,40) missing
             end if
         end if
-        if( count == 0 ) write(DEV_OUT,45)
+        if( totw == 0 ) write(DEV_OUT,45)
         write(DEV_OUT,50) value
     end if
 
     if( do_sia ) then
         if( generalized ) then
-            call ffdev_sia_report(sia,'CVpGrad (generalized CVs)',real(count,DEVDP), &
+            call ffdev_sia_report(sia,'CVpGrad (generalized CVs)',totw, &
                                       err_item%PrintSIAMatrix,err_item%SIAInfo)
         else
-            call ffdev_sia_report(sia,'CVpGrad (Cartesian CV basis)',real(count,DEVDP), &
+            call ffdev_sia_report(sia,'CVpGrad (Cartesian CV basis)',totw, &
                                       err_item%PrintSIAMatrix,err_item%SIAInfo)
         end if
     end if

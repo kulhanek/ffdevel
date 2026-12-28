@@ -27,10 +27,7 @@ private
 public :: TypeEFTPACPnl
 
 type, extends(ErrorFceType) :: TypeEFTPACPnl
-    real(DEVDP) :: Temperature
     contains
-        procedure :: init_errfce                     => ffdev_err_pacpnl_init
-        procedure :: load_errfce                     => ffdev_err_pacpnl_ctrl
         procedure :: set_title_errfce                => ffdev_err_pacpnl_set_title
         procedure :: calc_errfce                     => ffdev_err_pacpnl_error
         procedure :: print_individual_summary_errfce => ffdev_err_pacpnl_summary
@@ -38,34 +35,6 @@ type, extends(ErrorFceType) :: TypeEFTPACPnl
 end type TypeEFTPACPnl
 
 contains
-
-subroutine ffdev_err_pacpnl_init(err_item)
-    class(TypeEFTPACPnl) :: err_item
-
-    call err_item%ErrorFceType%init_errfce()
-    err_item%Temperature = 0.0d0
-end subroutine ffdev_err_pacpnl_init
-
-! ------------------------------------------------------------------------------
-
-subroutine ffdev_err_pacpnl_ctrl(err_item,fin)
-    use prmfile
-
-    class(TypeEFTPACPnl) :: err_item
-    type(PRMFILE_TYPE)   :: fin
-
-    call err_item%ErrorFceType%load_errfce(fin)
-    if( prmfile_get_real8_by_key(fin,'temp',err_item%Temperature) ) then
-        write(DEV_OUT,140) err_item%Temperature
-    else
-        write(DEV_OUT,145) err_item%Temperature
-    end if
-
-140 format('Boltzmann weighting per mol (temp)     = ',f21.8)
-145 format('Boltzmann weighting per mol (temp)     = ',f21.8,'         (default)')
-end subroutine ffdev_err_pacpnl_ctrl
-
-! ------------------------------------------------------------------------------
 
 subroutine ffdev_err_pacpnl_set_title(err_item)
     class(TypeEFTPACPnl) :: err_item
@@ -107,8 +76,7 @@ subroutine evaluate_pacpnl(err_item,print_rows)
         write(DEV_OUT,120)
     end if
 
-    ! Average the RMS charge differences per geometry, giving each molecule
-    ! equal weight unless a Boltzmann temperature and target energy are available.
+    ! Weight the per-geometry RMS charge differences.
     tote = 0.0d0
     totw = 0.0d0
     do i=1,nsets
@@ -117,10 +85,8 @@ subroutine evaluate_pacpnl(err_item,print_rows)
         do j=1,sets(i)%ngeos
             associate(top => sets(i)%top, geo => sets(i)%geo(j))
                 if( .not. geo%sup_chrg_loaded ) cycle
-                w = 1.0d0
-                if( err_item%Temperature > 0.0d0 .and. geo%trg_ene_loaded ) then
-                    w = exp(-geo%trg_energy/(err_item%Temperature*DEV_Rgas))
-                end if
+                w = err_item%get_pts_weight(i,j)
+                if( w == 0.0d0 ) cycle
                 pnl = 0.0d0
                 do k=1,top%natoms
                     diff = top%atoms(k)%charge - geo%sup_chrg(k)

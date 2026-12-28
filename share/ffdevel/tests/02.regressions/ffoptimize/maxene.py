@@ -22,16 +22,14 @@ enabled on
 [parameters]
 enable bond_k
 """)
-    for shift, mode, cutoff in (("off", "auto", 2), ("on", "boltzmann", 2),
-                                ("on", "auto", 0), ("off", "auto", 3), ("off", "auto", -1)):
+    for shift, cutoff in (("off", 2), ("on", 2), ("on", 0), ("off", 3), ("off", -1)):
         (work / "targets").write_text(f"""{{TARGETS}}
 [SET]
 name acid
 topology sys.stop
 shift2zero {shift}
-wmode {mode}
 maxene {cutoff}
-points data.pts
+points data.pts 0.5
 """)
         log = subprocess.check_output([exe, "targets", "ctrl"], cwd=work, text=True,
                                       env=dict(os.environ, OMP_NUM_THREADS="1"))
@@ -58,11 +56,7 @@ points data.pts
         # Use the last pre-filter table to check retained weights.
         weights = {int(row[0]): float(row[2]) for row in map(str.split, before.splitlines())
                    if len(row) > 2 and row[1].startswith("data.pts:")}
-        assert weights[2] == 1
-        if mode == "boltzmann":
-            assert 0 < weights[1] < 1
-        else:
-            assert weights[1] == 1
+        assert weights == {1: 0.5, 2: 0.5, 3: 0.5}
 
         # Only a reduced set gets a final table. IDs change, source names do not.
         if not expected:

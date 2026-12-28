@@ -86,12 +86,13 @@ subroutine ffdev_err_angles_error(err_item)
             ak = sets(i)%top%angles(q)%ak
 
             do j=1,sets(i)%ngeos
+                w = err_item%get_pts_weight(i,j)
+                if( w == 0.0d0 ) cycle
                 if( (.not. sets(i)%geo(j)%trg_crd_optimized) .or. sets(i)%geo(j)%trg_crd_optfailed ) cycle
 
                 d0 = ffdev_geometry_get_angle(sets(i)%geo(j)%crd,ai,aj,ak) * DEV_R2D
                 dt = ffdev_geometry_get_angle(sets(i)%geo(j)%trg_crd,ai,aj,ak) * DEV_R2D
                 err = d0 - dt
-                w = sets(i)%geo(j)%weight
                 seterrangles = seterrangles + w * err**2
                 totw = totw + w
             end do

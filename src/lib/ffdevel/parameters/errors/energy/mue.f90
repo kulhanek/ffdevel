@@ -89,6 +89,7 @@ subroutine ffdev_err_mue_error(err_item)
 
         do j=1,sets(i)%ngeos
             ! ------------------------------------------------------------------
+            if( err_item%get_pts_weight(i,j) == 0.0d0 ) cycle
             if( .not. sets(i)%geo(j)%trg_ene_loaded ) cycle
 
             if( abs(sets(i)%geo(j)%total_ene - sets(i)%geo(j)%trg_energy) .gt. err_item%RepValue ) then

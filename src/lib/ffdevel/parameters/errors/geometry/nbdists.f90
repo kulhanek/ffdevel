@@ -124,7 +124,7 @@ subroutine ffdev_err_nbdists_error(err_item)
     ! --------------------------------------------
     integer             :: i,j,q,ai,aj,num
     real(DEVDP)         :: err,seterrnbdists
-    real(DEVDP)         :: d0,dt,sw,swsum
+    real(DEVDP)         :: d0,dt,sw,swsum,w
     ! --------------------------------------------------------------------------
 
     err_item%RepValue = 0.0d0
@@ -136,6 +136,8 @@ subroutine ffdev_err_nbdists_error(err_item)
     do i=1,nsets
         if( .not. err_item%is_set_selected(i) ) cycle
         do j=1,sets(i)%ngeos
+            w = err_item%get_pts_weight(i,j)
+            if( w == 0.0d0 ) cycle
 
             if( (.not. (sets(i)%geo(j)%trg_crd_optimized .and. sets(i)%top%nfragments .gt. 1) ) &
                  .or. sets(i)%geo(j)%trg_crd_optfailed )  cycle
@@ -154,8 +156,8 @@ subroutine ffdev_err_nbdists_error(err_item)
                 ! calculate switch function
                 sw = 1.0d0 / (1.0d0 + exp( err_item%SWAlpha*(dt - err_item%SWPosition) ) )
 
-                seterrnbdists = seterrnbdists + sets(i)%geo(j)%weight * sw * err**2
-                swsum = swsum + sw
+                seterrnbdists = seterrnbdists + w * sw * err**2
+                swsum = swsum + w*sw
                 num = num + 1
             end do
         end do
@@ -243,7 +245,7 @@ subroutine ffdev_err_nbdists_summary(err_item,top,geo,printsum)
         if( serr .gt. abs(sdiff) ) serr = abs(sdiff)
         if( lerr .lt. abs(sdiff) ) lerr = abs(sdiff)
         aerr = aerr + abs(sdiff)
-        rmse = rmse + sdiff**2
+        rmse = rmse + sw*diff**2
 
         write(DEV_OUT,140) ai, top%atoms(ai)%name, top%atom_types(top%atoms(ai)%typeid)%name, &
                             top%atoms(ai)%residx, top%atoms(ai)%resname, &

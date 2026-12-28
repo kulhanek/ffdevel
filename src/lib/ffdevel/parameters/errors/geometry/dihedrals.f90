@@ -65,7 +65,7 @@ subroutine ffdev_err_dihedrals_error(err_item)
     class(TypeEFTDihedrals) :: err_item
     ! --------------------------------------------
     integer             :: i,j,q,ai,aj,ak,al
-    real(DEVDP)         :: err,seterrdihedrals,totw
+    real(DEVDP)         :: err,seterrdihedrals,totw,w
     real(DEVDP)         :: d0,dt
     ! --------------------------------------------------------------------------
 
@@ -87,6 +87,8 @@ subroutine ffdev_err_dihedrals_error(err_item)
             al = sets(i)%top%dihedrals(q)%al
 
             do j=1,sets(i)%ngeos
+                w = err_item%get_pts_weight(i,j)
+                if( w == 0.0d0 ) cycle
                 if( (.not. sets(i)%geo(j)%trg_crd_optimized) .or. sets(i)%geo(j)%trg_crd_optfailed ) cycle
 
                 d0 = ffdev_geometry_get_dihedral(sets(i)%geo(j)%crd,ai,aj,ak,al)
@@ -95,8 +97,8 @@ subroutine ffdev_err_dihedrals_error(err_item)
                 err = ffdev_geometry_get_dihedral_deviation(d0,dt)  ! this needs values in RAD
                 err = err * DEV_R2D
 
-                seterrdihedrals = seterrdihedrals + sets(i)%geo(j)%weight * err**2
-                totw = totw + sets(i)%geo(j)%weight
+                seterrdihedrals = seterrdihedrals + w * err**2
+                totw = totw + w
             end do
         end do
     end do

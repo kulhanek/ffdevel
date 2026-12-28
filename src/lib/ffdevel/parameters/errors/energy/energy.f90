@@ -174,7 +174,7 @@ subroutine ffdev_err_energy_error(err_item)
     class(TypeEFTEnergy)    :: err_item
     ! --------------------------------------------
     integer                 :: i,j
-    real(DEVDP)             :: err,seterrene,totw
+    real(DEVDP)             :: err,seterrene,totw,w
     ! --------------------------------------------------------------------------
 
     err_item%RepValue = 0.0d0
@@ -191,6 +191,8 @@ subroutine ffdev_err_energy_error(err_item)
         do j=1,sets(i)%ngeos
             associate(g => sets(i)%geo(j))
                 if( .not. energy_observation(err_item,g) ) cycle
+                w = err_item%get_pts_weight(i,j)
+                if( w == 0.0d0 ) cycle
                 select case(err_item%EnergyErrorMode)
                     case(EE_ABS)
                         err = g%total_ene - g%trg_energy
@@ -199,8 +201,8 @@ subroutine ffdev_err_energy_error(err_item)
                     case(EE_LOG)
                         err = log(g%total_ene) - log(g%trg_energy)
                 end select
-                seterrene = seterrene + g%weight * err**2
-                totw = totw + g%weight
+                seterrene = seterrene + w * err**2
+                totw = totw + w
             end associate
         end do
     end do
@@ -225,7 +227,7 @@ subroutine ffdev_err_energy_summary(err_item)
     ! --------------------------------------------
     real(DEVDP)         :: aerr,aserr
     real(DEVDP)         :: rerr,rserr
-    real(DEVDP)         :: lerr,lserr,maxerr,atotw,rtotw,ltotw
+    real(DEVDP)         :: lerr,lserr,maxerr,atotw,rtotw,ltotw,w
     integer             :: i,j
     logical             :: printsum
     ! --------------------------------------------------------------------------
@@ -264,16 +266,19 @@ subroutine ffdev_err_energy_summary(err_item)
         ! use only sets, which can provide reliable energy
         if( .not. ( sets(i)%nrefs .ge. 1 ) ) cycle
 
+        if( sets(i)%isref ) cycle
+        printsum = .false.
         do j=1,sets(i)%ngeos
-            printsum = .false.
-            if( .not. sets(i)%geo(j)%trg_ene_loaded ) cycle
+            if( .not. energy_observation(err_item,sets(i)%geo(j)) ) cycle
+            w = err_item%get_pts_weight(i,j)
+            if( w == 0.0d0 ) cycle
 
             printsum = .true.
 
             ! absolute
             aerr  = sets(i)%geo(j)%total_ene - sets(i)%geo(j)%trg_energy
-            aserr = aserr + sets(i)%geo(j)%weight * aerr**2
-            atotw  = atotw + sets(i)%geo(j)%weight
+            aserr = aserr + w * aerr**2
+            atotw  = atotw + w
 
             if( abs(aerr) .gt. abs(maxerr) ) then
                 maxerr = aerr
@@ -281,20 +286,20 @@ subroutine ffdev_err_energy_summary(err_item)
 
             ! relative
             rerr  = 0.0
-            if( sets(i)%geo(j)%trg_energy .ne. 0 ) then
+            if( sets(i)%geo(j)%trg_energy .gt. 0 ) then
                 rerr  = (sets(i)%geo(j)%total_ene - sets(i)%geo(j)%trg_energy)/sets(i)%geo(j)%trg_energy
-                rserr = rserr + sets(i)%geo(j)%weight * rerr**2
-                rtotw  = rtotw + sets(i)%geo(j)%weight
+                rserr = rserr + w * rerr**2
+                rtotw  = rtotw + w
             end if
             ! log
             lerr  = 0.0
             if( (sets(i)%geo(j)%trg_energy .gt. 0) .and. (sets(i)%geo(j)%total_ene .gt. 0) ) then
                 lerr  = log(sets(i)%geo(j)%total_ene) - log(sets(i)%geo(j)%trg_energy)
-                lserr = lserr + sets(i)%geo(j)%weight * lerr**2
-                ltotw  = ltotw + sets(i)%geo(j)%weight
+                lserr = lserr + w * lerr**2
+                ltotw  = ltotw + w
             end if
 
-            write(DEV_OUT,30,ADVANCE='NO') i, j, sets(i)%geo(j)%weight, &
+            write(DEV_OUT,30,ADVANCE='NO') i, j, w, &
                               sets(i)%geo(j)%total_ene, sets(i)%geo(j)%trg_energy, aerr, rerr*100.0d0, lerr
 
             write(DEV_OUT,70) sets(i)%geo(j)%bond_ene, sets(i)%geo(j)%angle_ene, sets(i)%geo(j)%dih_ene, &
@@ -389,7 +394,7 @@ subroutine energy_sia(err_item)
     type(SIA_TYPE) :: sia
     integer :: i,j,k,r,n
     logical :: need_refs
-    real(DEVDP) :: totw,scale
+    real(DEVDP) :: totw,scale,w
     real(DEVDP),allocatable :: grad(:),refgrad(:)
 
     call ffdev_sia_init(sia)
@@ -404,11 +409,8 @@ subroutine energy_sia(err_item)
         do j=1,sets(i)%ngeos
             associate(g => sets(i)%geo(j))
                 if( .not. energy_observation(err_item,g) ) cycle
-                if( g%weight < 0.0d0 ) then
-                    sia%negative_weight = .true.
-                    exit observations
-                end if
-                if( g%weight == 0.0d0 ) cycle
+                w = err_item%get_pts_weight(i,j)
+                if( w == 0.0d0 ) cycle
                 if( need_refs ) then
                     refgrad = 0.0d0
                     do k=1,sets(i)%nrefs
@@ -418,8 +420,8 @@ subroutine energy_sia(err_item)
                     end do
                     need_refs = .false.
                 end if
-                totw = totw+g%weight
-                scale = sqrt(g%weight)
+                totw = totw+w
+                scale = sqrt(w)
                 select case(err_item%EnergyErrorMode)
                     case(EE_REL)
                         scale = scale/g%trg_energy

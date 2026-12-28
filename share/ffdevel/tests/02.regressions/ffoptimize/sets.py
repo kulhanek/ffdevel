@@ -11,7 +11,7 @@ import tempfile
 exe, data = (Path(arg).resolve() for arg in sys.argv[1:])
 
 
-def run(errors, names=("first", "second"), failure=None, optimize=False):
+def run(errors, names=("first", "second"), failure=None, optimize=False, weights=(1, 1, 1)):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         (work / "sys.stop").symlink_to(data / "ch3cooh.stop")
@@ -22,7 +22,7 @@ def run(errors, names=("first", "second"), failure=None, optimize=False):
             energy = (-110, -107, -103)[index]
             (work / f"{index}.pts").write_text(xyz + f"ENERGY\n{energy}\n")
             reference = "references ref" if index else "isreference on"
-            targets += f"[SET]\nname {name}\ntopology sys.stop\n{reference}\npoints {index}.pts\n"
+            targets += f"[SET]\nname {name}\ntopology sys.stop\n{reference}\npoints {index}.pts {weights[index]}\n"
         (work / "targets").write_text(targets)
         (work / "ctrl").write_text(f"""{{FFPARAMS}}
 [control]
@@ -83,3 +83,39 @@ _, summary, sia = run("[bonds]\nenabled on\nsets second\nsummary on\nsia on\nsia
 assert re.findall(r"\[SET#(\d+)\]", summary) == ["00003"]
 assert "Sensitivity matrix rows = 7," in sia
 assert re.findall(r"(?m)^ +([123]) +1 +\d+ +[-0-9.]+E", sia)[:7] == ["3"] * 7
+
+# Each set contains one point, with referenced energies 3 and 7.
+# A common origin therefore changes the relative weights across sets.
+both = energy + "sets first second\n"
+output, summary, sia = run(both + "summary on\n" + both + "wmode uniform\n" +
+                           both + "wmode boltzmann\ntemperature 1000\nwreference selected_min\n" +
+                           both + "wmode boltzmann\nwreference set_min\n" +
+                           both + "maxene 3\nwreference target\nsia on\nsia_matrix on\n",
+                           weights=(1, 2, 6))
+_, auto, uniform, boltzmann, per_set, cutoff = values(output)
+assert math.isclose(auto, math.sqrt(39), rel_tol=1e-5)
+assert uniform == default[1] and per_set == auto and cutoff == 3
+ratio = 3 * math.exp(-4 / (0.0019872065 * 1000))
+assert math.isclose(boltzmann, math.sqrt((9 + 49 * ratio) / (1 + ratio)), rel_tol=1e-5)
+assert "Sensitivity matrix rows = 1," in sia
+assert re.search(r"Final RMSE .*?= +6\.245 ", summary)
+assert values(run(both + "wmode uniform", weights=(1, 0, 4))[0])[1] == 7
+assert values(run(both + "wreference selected_min\nmaxene 0")[0])[1] == 3
+assert values(run(both + "wreference target\nmaxene 2")[0])[1] == 0
+
+# Scaling every point weight must leave both the objective and summary unchanged.
+for penalty, optimize in (("zgrad", False), ("rmsd", True)):
+    control = f"[{penalty}]\nenabled on\nsummary on\nsets first second\n"
+    unit = run(control, optimize=optimize)
+    scaled = run(control, optimize=optimize, weights=(1, 4, 4))
+    assert values(unit[0])[1] > 0
+    assert values(unit[0]) == values(scaled[0])
+    label = r"Final error \(weighted per geometry\)" if penalty == "zgrad" else "Final weighted error"
+    reported = re.findall(label + r" += +([0-9.]+)", scaled[1])
+    assert len(reported) == (1 if penalty == "zgrad" else 2)
+    assert all(math.isclose(float(x), values(scaled[0])[1], abs_tol=0.001) for x in reported)
+
+for option, message in (("wmode other", "Unknown wmode"),
+                        ("wreference other", "Unknown wreference"),
+                        ("temperature 0", "Temperature must be positive")):
+    run(energy + option, failure=message)

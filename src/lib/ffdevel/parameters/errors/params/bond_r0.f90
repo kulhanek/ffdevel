@@ -87,13 +87,14 @@ subroutine ffdev_err_bond_r0_error(err_item)
             d0 = sets(i)%top%bond_types(sets(i)%top%bonds(q)%bt)%d0
 
             do j=1,sets(i)%ngeos
+                w = err_item%get_pts_weight(i,j)
+                if( w == 0.0d0 ) cycle
                 if( .not. sets(i)%geo(j)%trg_crd_loaded ) cycle
 
                 dt = ffdev_geometry_get_length(sets(i)%geo(j)%trg_crd,ai,aj)
 
                 ! write(*,*) d0, dt
                 err = d0 - dt
-                w = sets(i)%geo(j)%weight
                 seterrbonds = seterrbonds + w * err**2
                 totw = totw + w
             end do

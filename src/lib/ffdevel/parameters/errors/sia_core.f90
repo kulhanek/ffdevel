@@ -149,10 +149,11 @@ end subroutine ffdev_sia_add_block
 ! subroutine ffdev_sia_ihess_block
 ! Append weighted internal Hessian rows to sia for topology top and geometry
 ! geo (identified by iset and igeo). indices are full internal indices and
+! weight is the effective point weight.
 ! offset converts them to bond or angle numbers for the matrix report.
 ! ==============================================================================
 
-subroutine ffdev_sia_ihess_block(sia,top,geo,iset,igeo,indices,offset)
+subroutine ffdev_sia_ihess_block(sia,top,geo,iset,igeo,indices,offset,weight)
 
     use ffdev_jacobian, only: ffdev_jacobian_calc_all, ffdev_jacobian_inverse
     use ffdev_hessian, only: ffdev_hessian_ihess_pgrad
@@ -161,6 +162,7 @@ subroutine ffdev_sia_ihess_block(sia,top,geo,iset,igeo,indices,offset)
     type(TOPOLOGY),intent(inout) :: top
     type(GEOMETRY),intent(in)    :: geo
     integer,intent(in)           :: iset,igeo,indices(:),offset
+    real(DEVDP),intent(in)       :: weight
     ! -------------------------------------------
     real(DEVDP),allocatable      :: jac(:,:),ijac(:,:),block(:,:)
     integer                      :: m,n,first
@@ -168,8 +170,8 @@ subroutine ffdev_sia_ihess_block(sia,top,geo,iset,igeo,indices,offset)
 
     if( size(indices) == 0 .or. size(sia%ids) == 0 ) return
     sia%numerical = .true.
-    if( geo%weight < 0.0d0 ) sia%negative_weight = .true.
-    if( sia%negative_weight .or. geo%weight == 0.0d0 ) return
+    if( weight < 0.0d0 ) sia%negative_weight = .true.
+    if( sia%negative_weight .or. weight == 0.0d0 ) return
 
     ! Include even unselected coordinates in the redundant projection basis.
     m = 3*top%natoms
@@ -182,7 +184,7 @@ subroutine ffdev_sia_ihess_block(sia,top,geo,iset,igeo,indices,offset)
 
     ! Preserve topology numbering when OnlyFFOpt excludes some components.
     first = sia%nrows + 1
-    block = sqrt(geo%weight)*block
+    block = sqrt(weight)*block
     call ffdev_sia_add_block(sia,block,iset,igeo)
     sia%source(3,first:sia%nrows) = indices - offset
 
@@ -190,11 +192,12 @@ end subroutine ffdev_sia_ihess_block
 
 ! ==============================================================================
 ! subroutine ffdev_sia_gradient_block
+! Scale gradient rows for top and geo (iset,igeo) by sqrt(weight/denom) in sia.
 ! The CV transformation is constant at fixed geometry. For ZeroGrad remove
 ! the constrained span. For CVpGrad apply the Cartesian or generalized map.
 ! ==============================================================================
 
-subroutine ffdev_sia_gradient_block(sia,top,geo,iset,igeo,denom,basis,transform)
+subroutine ffdev_sia_gradient_block(sia,top,geo,iset,igeo,denom,weight,basis,transform)
 
     use ffdev_gradient, only: ffdev_gradient_pgrad
     
@@ -202,6 +205,7 @@ subroutine ffdev_sia_gradient_block(sia,top,geo,iset,igeo,denom,basis,transform)
     type(TOPOLOGY)                  :: top
     type(GEOMETRY),intent(in)       :: geo
     integer,intent(in)              :: iset,igeo,denom
+    real(DEVDP),intent(in)          :: weight
     real(DEVDP),optional,intent(in) :: basis(:,:),transform(:,:)
     ! --------------------------------------------
     real(DEVDP),allocatable         :: mixed(:,:),projected(:,:)
@@ -210,11 +214,11 @@ subroutine ffdev_sia_gradient_block(sia,top,geo,iset,igeo,denom,basis,transform)
     ! --------------------------------------------------------------------------
 
     sia%numerical = .true.
-    if( geo%weight < 0.0d0 ) sia%negative_weight = .true.
-    if( sia%negative_weight .or. geo%weight == 0.0d0 .or. size(sia%ids) == 0 ) return
+    if( weight < 0.0d0 ) sia%negative_weight = .true.
+    if( sia%negative_weight .or. weight == 0.0d0 .or. size(sia%ids) == 0 ) return
     allocate(mixed(3*geo%natoms,size(sia%column)))
     call ffdev_gradient_pgrad(top,geo,mixed)
-    mixed = mixed*sqrt(geo%weight/denom)
+    mixed = mixed*sqrt(weight/denom)
     ! A projection can annihilate an entire column. Test against the input
     ! scale since an all-noise output has no useful relative SVD tolerance.
     if( present(transform) ) then

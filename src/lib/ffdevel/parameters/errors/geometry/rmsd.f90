@@ -114,7 +114,7 @@ subroutine ffdev_err_rmsd_error(err_item)
     ! --------------------------------------------
     integer             :: i,j
     real(DEVDP)         :: rmsd,seterrrmsd
-    real(DEVDP)         :: swsum
+    real(DEVDP)         :: swsum,w
     ! --------------------------------------------------------------------------
 
     err_item%RepValue = 0.0d0
@@ -125,20 +125,22 @@ subroutine ffdev_err_rmsd_error(err_item)
     do i=1,nsets
         if( .not. err_item%is_set_selected(i) ) cycle
         do j=1,sets(i)%ngeos
+            w = err_item%get_pts_weight(i,j)
+            if( w == 0.0d0 .or. sets(i)%geo(j)%trg_crd_optfailed ) cycle
             if( sets(i)%geo(j)%trg_crd_loaded .and. sets(i)%geo(j)%trg_crd_optimized ) then
 
                 rmsd = ffdev_geometry_utils_get_rmsd(sets(i)%geo(j)%natoms,sets(i)%geo(j)%z, &
                                                      sets(i)%geo(j)%trg_crd,sets(i)%geo(j)%crd, &
                                                      err_item%MassWeighted)
 
-                seterrrmsd = seterrrmsd + sets(i)%geo(j)%weight*rmsd**2
-                swsum = swsum + 1
+                seterrrmsd = seterrrmsd + w*rmsd**2
+                swsum = swsum + w
             end if
         end do
     end do
 
     if( swsum .gt. 0 ) then
-        err_item%RepValue = sqrt(seterrrmsd/real(swsum))
+        err_item%RepValue = sqrt(seterrrmsd/swsum)
     end if
 
 end subroutine ffdev_err_rmsd_error
@@ -162,27 +164,31 @@ end subroutine ffdev_err_rmsd_sia
 
 ! ==============================================================================
 ! subroutine ffdev_err_rmsd_summary
+! For err_item and global set index iset, set printsum when eligible points
+! exist on query, or print their weighted RMSD when printsum is already true.
 ! ==============================================================================
 
-subroutine ffdev_err_rmsd_summary(err_item,set,printsum)
+subroutine ffdev_err_rmsd_summary(err_item,iset,printsum)
 
     use ffdev_targetset_dat
     use ffdev_geometry_utils
 
     implicit none
     class(TypeEFTRMSD)  :: err_item
-    type(TARGETSET)     :: set
+    integer,intent(in)  :: iset
     logical             :: printsum
     ! --------------------------------------------
-    real(DEVDP)         :: rmsd,serr
-    integer             :: j,num
+    real(DEVDP)         :: rmsd,serr,totw,w
+    integer             :: j
     ! --------------------------------------------------------------------------
 
     if( .not. err_item%PrintSummary ) return
 
     if( printsum .eqv. .false. ) then
-        do j=1,set%ngeos
-            if( set%geo(j)%trg_crd_loaded .and. set%geo(j)%trg_crd_optimized ) then
+        do j=1,sets(iset)%ngeos
+            w = err_item%get_pts_weight(iset,j)
+            if( w == 0.0d0 .or. sets(iset)%geo(j)%trg_crd_optfailed ) cycle
+            if( sets(iset)%geo(j)%trg_crd_loaded .and. sets(iset)%geo(j)%trg_crd_optimized ) then
                 printsum = .true.
                 return
             end if
@@ -195,22 +201,24 @@ subroutine ffdev_err_rmsd_summary(err_item,set,printsum)
     write(DEV_OUT,20)
 
     serr = 0.0d0
-    num = 0
+    totw = 0.0d0
 
-    do j=1,set%ngeos
-        if( set%geo(j)%trg_crd_loaded .and. set%geo(j)%trg_crd_optimized ) then
+    do j=1,sets(iset)%ngeos
+        w = err_item%get_pts_weight(iset,j)
+        if( w == 0.0d0 .or. sets(iset)%geo(j)%trg_crd_optfailed ) cycle
+        if( sets(iset)%geo(j)%trg_crd_loaded .and. sets(iset)%geo(j)%trg_crd_optimized ) then
 
-            rmsd = ffdev_geometry_utils_get_rmsd(set%geo(j)%natoms,set%geo(j)%z, &
-                                                 set%geo(j)%trg_crd,set%geo(j)%crd,err_item%MassWeighted)
+            rmsd = ffdev_geometry_utils_get_rmsd(sets(iset)%geo(j)%natoms,sets(iset)%geo(j)%z, &
+                                                 sets(iset)%geo(j)%trg_crd,sets(iset)%geo(j)%crd,err_item%MassWeighted)
 
-            serr = serr + set%geo(j)%weight * rmsd**2
-            num = num + 1
-            write(DEV_OUT,30) j, set%geo(j)%weight, rmsd
+            serr = serr + w * rmsd**2
+            totw = totw + w
+            write(DEV_OUT,30) j, w, rmsd
         end if
     end do
 
-    if( num .gt. 0 ) then
-        serr = sqrt(serr / real(num))
+    if( totw .gt. 0 ) then
+        serr = sqrt(serr / totw)
     end if
 
     write(DEV_OUT,20)

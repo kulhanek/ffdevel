@@ -90,24 +90,20 @@ subroutine ffdev_err_geometry_sia_summary(err_item,observable,lock,mw,alpha,posi
                 associate(g => sets(i)%geo(j),cached => sia_cache(i)%geo(j))
                     if( .not. g%trg_crd_optimized .or. g%trg_crd_optfailed ) cycle
                     if( observable == SIA_RMSD .and. .not. g%trg_crd_loaded ) cycle
-                    w = g%weight
+                    w = err_item%get_pts_weight(i,j)
+                    if( w == 0.0d0 ) cycle
 
                     ! Bound the Cartesian workspace even for all interfragment pairs.
                     do first=1,n,batch
                         call observation_rows(top,g,first)
+                        totw = totw+denom
                         if( rows == 0 ) cycle
-                        if( w < 0.0d0 ) sia%negative_weight = .true.
-                        if( w <= 0.0d0 ) then
-                            totw = totw+denom
-                            cycle
-                        end if
 
                         if( .not. allocated(cached%dxdp) .and. cached%info == 0 ) call get_response()
                         if( cached%info /= 0 ) exit
                         previous = sia%nrows
                         call ffdev_sia_geometry_block(sia,cached%dxdp,transpose(jac(:,:rows)),w,i,j,phase(:rows))
                         sia%source(3,previous+1:sia%nrows) = component(:rows)
-                        totw = totw+denom
                     end do
                 end associate
             end do
@@ -164,11 +160,12 @@ contains
                     end associate
                 case(SIA_RMSD)
                     rmsd = ffdev_geometry_utils_get_rmsd(g%natoms,g%z,g%trg_crd,g%crd,mw,jac(:,1))
+                    ! Zero residuals still contribute to the RMSD denominator.
+                    denom = w
                     if( rmsd <= sqrt(epsilon(rmsd)) ) then
                         write(DEV_OUT,'(a,2i6)') '# Undefined RMSD derivative at zero, set/geometry ',i,j
                         cycle
                     end if
-                    denom = 1.0d0
                 case(SIA_NBDISTS)
                     ai = top%nb_list(q)%ai
                     aj = top%nb_list(q)%aj
@@ -177,7 +174,7 @@ contains
                     sw = 1.0d0/(1.0d0+exp(alpha*(dt-position)))
                     call ffdev_jacobian_bond(g%crd,ai,aj,jac(:,rows+1))
                     jac(:,rows+1) = sqrt(sw)*jac(:,rows+1)
-                    denom = denom+sw
+                    denom = denom+w*sw
             end select
             rows = rows+1
             component(rows) = q

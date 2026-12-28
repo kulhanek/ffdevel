@@ -33,6 +33,15 @@ integer,parameter       :: EE_LOG       = 3 ! log
 integer,parameter       :: EM_WE2IS2    = 1 ! w * e^2 / s^2
 integer,parameter       :: EM_WEIS      = 2 ! w * e / s
 
+integer,parameter :: WM_AUTO = 1, WM_UNIFORM = 2, WM_BOLTZMANN = 3
+integer,parameter :: WR_SET_MIN = 1, WR_SELECTED_MIN = 2, WR_TARGET = 3
+
+type PointWeightsType
+    real(DEVDP),allocatable :: values(:)
+end type PointWeightsType
+
+private :: prepare_point_weights
+
 ! base class for error function ------------------------------------------------
 type ErrorFceType
     ! setup
@@ -49,16 +58,24 @@ type ErrorFceType
     type(SIA_BLOCK)             :: SIAInfo      ! compact sensitivity rows for the current summary
     character(MAX_TITLE)        :: Title        ! short description
 
+    ! per point weighting
+    real(DEVDP)                 :: Temperature  ! Boltzmann temperature in K
+    integer                     :: WReference   ! set_min, selected_min, target
+    integer                     :: WMode        ! auto, uniform, boltzmann
+    real(DEVDP)                 :: MaxEne       ! cutoff in kcal/mol, negative disables filtering
+    type(PointWeightsType),allocatable :: PointWeights(:)
+
     ! values
     integer                     :: ErrorMode    ! w * e^2 / s^2 | w * e / s
     real(DEVDP)                 :: ScaleFacUsed
-    real(DEVDP)                 :: RepValue     ! reported value of error function - no scaling, no weighting
+    real(DEVDP)                 :: RepValue     ! point-weighted error before penalty scaling and weighting
 
     contains
         ! executive methods
         procedure               :: init_errfce
         procedure               :: load_errfce
         procedure               :: set_title_errfce
+        procedure               :: get_pts_weight
         procedure               :: is_set_selected
         procedure               :: is_required
         procedure               :: setup_domains_errfce
@@ -115,6 +132,11 @@ subroutine init_errfce(err_item)
     ! --------------------------------------------------------------------------
 
     if( allocated(err_item%SetMask) ) deallocate(err_item%SetMask)
+    if( allocated(err_item%PointWeights) ) deallocate(err_item%PointWeights)
+    err_item%Temperature    = 300.0d0
+    err_item%WReference     = WR_SET_MIN
+    err_item%WMode          = WM_AUTO
+    err_item%MaxEne         = -1.0d0
     err_item%Title          = ''
 
     err_item%Enabled        = .false.
@@ -130,6 +152,102 @@ subroutine init_errfce(err_item)
     err_item%RepValue       = 0.0d0
 
 end subroutine init_errfce
+
+! ==============================================================================
+! subroutine prepare_point_weights
+!
+! Cache effective weights for err_item using fixed target energies (kcal/mol).
+! Only the selected sets need storage. Reference structures do not define
+! the common energy origin for the systems relative to them.
+! ==============================================================================
+
+subroutine prepare_point_weights(err_item)
+
+    use ffdev_targetset_dat, only: sets,nsets
+    use ffdev_utils
+
+    implicit none
+    class(ErrorFceType),intent(inout) :: err_item
+    ! -------------------------------------------
+    integer                           :: i,j
+    real(DEVDP)                       :: origin,energy,w,exponent
+    ! --------------------------------------------------------------------------
+
+    if( allocated(err_item%PointWeights) ) deallocate(err_item%PointWeights)
+    allocate(err_item%PointWeights(nsets))
+
+    ! selected_min assumes comparable target energies across the selected sets.
+    origin = 0.0d0
+    if( err_item%WReference == WR_SELECTED_MIN ) then
+        origin = huge(origin)
+        do i=1,nsets
+            if( .not. err_item%is_set_selected(i) .or. sets(i)%isref ) cycle
+            j = sets(i)%mineneid
+            if( j > 0 ) origin = min(origin,sets(i)%geo(j)%trg_energy)
+        end do
+        if( origin == huge(origin) ) origin = 0.0d0
+    end if
+
+    ! Apply the cutoff and Boltzmann factor once, without changing the geometry.
+    ! Missing energies exclude points only when the weighting needs an energy.
+    ! A zero input weight always excludes the point, even in uniform mode.
+    do i=1,nsets
+        if( .not. err_item%is_set_selected(i) ) cycle
+        allocate(err_item%PointWeights(i)%values(sets(i)%ngeos))
+        err_item%PointWeights(i)%values = 0.0d0
+        if( err_item%WReference == WR_SET_MIN ) then
+            j = sets(i)%mineneid
+            if( j > 0 ) origin = sets(i)%geo(j)%trg_energy
+        end if
+        do j=1,sets(i)%ngeos
+            w = sets(i)%geo(j)%weight
+            if( w < 0.0d0 ) call ffdev_utils_exit(DEV_ERR,1,'Negative point weight!')
+            if( w == 0.0d0 ) cycle
+            if( err_item%WMode == WM_UNIFORM ) w = 1.0d0
+            if( err_item%MaxEne >= 0.0d0 .or. err_item%WMode == WM_BOLTZMANN ) then
+                if( .not. sets(i)%geo(j)%trg_ene_loaded ) cycle
+                energy = sets(i)%geo(j)%trg_energy - origin
+                if( sets(i)%isref .and. err_item%WReference /= WR_TARGET ) energy = 0.0d0
+                if( err_item%MaxEne >= 0.0d0 .and. energy > err_item%MaxEne ) cycle
+                if( err_item%WMode == WM_BOLTZMANN ) then
+                    exponent = -energy/(DEV_Rgas*err_item%Temperature)
+                    if( exponent > log(huge(w))-max(0.0d0,log(w)) ) then
+                        call ffdev_utils_exit(DEV_ERR,1,'Boltzmann weight overflow. Check wreference.')
+                    end if
+                    w = w*exp(exponent)
+                end if
+            end if
+            err_item%PointWeights(i)%values(j) = w
+        end do
+    end do
+
+end subroutine prepare_point_weights
+
+! ==============================================================================
+! function get_pts_weight
+!
+! Return the dimensionless weight of point igeo in global set iset for
+! err_item. Excluded observations have zero weight.
+! ==============================================================================
+
+real(DEVDP) function get_pts_weight(err_item,iset,igeo)
+
+    use ffdev_targetset_dat, only: sets
+
+    implicit none
+    class(ErrorFceType),intent(in) :: err_item
+    integer,intent(in)             :: iset,igeo
+    ! --------------------------------------------------------------------------
+
+    get_pts_weight = 0.0d0
+    if( .not. err_item%is_set_selected(iset) ) return
+    if( allocated(err_item%PointWeights) ) then
+        get_pts_weight = err_item%PointWeights(iset)%values(igeo)
+    else
+        get_pts_weight = sets(iset)%geo(igeo)%weight
+    end if
+
+end function get_pts_weight
 
 !===============================================================================
 ! function is_set_selected
@@ -268,6 +386,52 @@ subroutine load_errfce(err_item,fin)
         write(DEV_OUT,'(a)') 'Target sets (sets)                     =          all                  (default)'
     end if
 
+    ! Regularization terms have no observations.
+    select type(err_item)
+        class is(RegularizationType)
+            return
+    end select
+
+    mode = 'auto'
+    if( prmfile_get_string_by_key(fin,'wmode',mode) ) then
+        select case(trim(mode))
+            case('auto')
+                err_item%WMode = WM_AUTO
+            case('uniform')
+                err_item%WMode = WM_UNIFORM
+            case('boltzmann')
+                err_item%WMode = WM_BOLTZMANN
+            case default
+                call ffdev_utils_exit(DEV_ERR,1,'Unknown wmode: '//trim(mode))
+        end select
+    end if
+    write(DEV_OUT,'(a,a12)') 'Point weights (wmode)                  = ',trim(mode)
+
+    mode = 'set_min'
+    if( prmfile_get_string_by_key(fin,'wreference',mode) ) then
+        select case(trim(mode))
+            case('set_min')
+                err_item%WReference = WR_SET_MIN
+            case('selected_min')
+                err_item%WReference = WR_SELECTED_MIN
+            case('target')
+                err_item%WReference = WR_TARGET
+            case default
+                call ffdev_utils_exit(DEV_ERR,1,'Unknown wreference: '//trim(mode))
+        end select
+    end if
+    write(DEV_OUT,'(a,a12)') 'Energy origin (wreference)             = ',trim(mode)
+    if( prmfile_get_real8_by_key(fin,'temperature',err_item%Temperature) ) then
+        if( err_item%Temperature <= 0.0d0 ) call ffdev_utils_exit(DEV_ERR,1,'Temperature must be positive!')
+    end if
+    if( err_item%WMode == WM_BOLTZMANN ) then
+        write(DEV_OUT,'(a,f21.8)') 'Temperature (temperature)              = ',err_item%Temperature
+    end if
+    if( prmfile_get_real8_by_key(fin,'maxene',err_item%MaxEne) ) then
+        write(DEV_OUT,'(a,f21.8)') 'Maximum energy (maxene)                = ',err_item%MaxEne
+    end if
+    call prepare_point_weights(err_item)
+
 110  format ('Error enabled (enabled)                = ',a12)
 115  format ('Error enabled (enabled)                = ',a12,'                  (default)')
 130  format ('Print error summary (summary)          = ',a12)
@@ -360,6 +524,7 @@ end subroutine print_individual_summary_errfce
 
 !===============================================================================
 ! Subroutine:  print_set_summary_errfce
+! Query or print the summary of err_item for global target set index iset.
 !
 ! printsum on entry   Mode    Action
 ! .false.             Query   Set printsum to .true. if a summary is available.
@@ -367,19 +532,17 @@ end subroutine print_individual_summary_errfce
 ! .true.              Print   Print the summary if available.
 !===============================================================================
 
-subroutine print_set_summary_errfce(err_item,set,printsum)
-
-    use ffdev_targetset_dat
+subroutine print_set_summary_errfce(err_item,iset,printsum)
 
     implicit none
     class(ErrorFceType) :: err_item
-    type(TARGETSET)     :: set
+    integer,intent(in)  :: iset
     logical             :: printsum
     ! --------------------------------------------------------------------------
 
     ! disable unused variable warning
     ignored_arg__ = same_type_as(err_item,err_item)
-    ignored_arg__ = same_type_as(set,set)
+    ignored_arg__ = iset > 0
     ignored_arg__ = printsum .eqv. printsum
 
 end subroutine print_set_summary_errfce

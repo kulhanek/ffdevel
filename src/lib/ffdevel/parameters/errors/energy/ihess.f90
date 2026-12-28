@@ -176,6 +176,8 @@ subroutine ffdev_err_ihess_error(err_item)
                 do j=1,sets(s)%ngeos
                     associate(g => sets(s)%geo(j))
                         if( .not. g%trg_ihess_loaded ) cycle
+                        w = err_item%get_pts_weight(s,j)
+                        if( w == 0.0d0 ) cycle
 
                         do i=1,sets(s)%top%nbonds
                             if( err_item%OnlyFFOpt ) then
@@ -185,7 +187,6 @@ subroutine ffdev_err_ihess_error(err_item)
                             k2 = g%ihess_bonds(i)
 
                             diff = k2 - k1
-                            w = g%weight
                             ihess_bse = ihess_bse + w * diff**2
                             totw = totw + w
                         end do
@@ -205,6 +206,8 @@ subroutine ffdev_err_ihess_error(err_item)
                 do j=1,sets(s)%ngeos
                     associate(g => sets(s)%geo(j))
                         if( .not. g%trg_ihess_loaded ) cycle
+                        w = err_item%get_pts_weight(s,j)
+                        if( w == 0.0d0 ) cycle
                         do i=1,sets(s)%top%nangles
                             if( err_item%OnlyFFOpt ) then
                                 if( .not. sets(s)%top%angle_types(sets(s)%top%angles(i)%at)%ffoptactive ) cycle
@@ -213,7 +216,6 @@ subroutine ffdev_err_ihess_error(err_item)
                             k2 = g%ihess_angles(i)
 
                             diff = k2 - k1
-                            w = g%weight
                             ihess_ase = ihess_ase + w * diff**2
                             totw = totw + w
                         end do
@@ -297,7 +299,7 @@ subroutine ffdev_err_ihess_sia(err_item)
     type(SIA_TYPE)                    :: sia
     integer,allocatable               :: indices(:)
     integer                           :: s,i,j,n,offset
-    real(DEVDP)                       :: totw
+    real(DEVDP)                       :: totw,w
     ! --------------------------------------------------------------------------
 
     call ffdev_sia_init(sia)
@@ -330,8 +332,10 @@ subroutine ffdev_err_ihess_sia(err_item)
             do j=1,sets(s)%ngeos
                 associate(g => sets(s)%geo(j))
                     if( .not. g%trg_ihess_loaded ) cycle
-                    totw = totw + n*g%weight
-                    call ffdev_sia_ihess_block(sia,top,g,s,j,indices(:n),offset)
+                    w = err_item%get_pts_weight(s,j)
+                    if( w == 0.0d0 ) cycle
+                    totw = totw + n*w
+                    call ffdev_sia_ihess_block(sia,top,g,s,j,indices(:n),offset,w)
                 end associate
             end do
             deallocate(indices)
