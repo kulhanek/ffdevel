@@ -55,6 +55,8 @@ energy = "[energy]\nenabled on\n"
 default = values(run(energy)[0])
 assert default == values(run(energy + "sets second ref first")[0])
 assert math.isclose(default[1], math.sqrt(29), rel_tol=1e-5)
+assert values(run(energy + "mode weis")[0]) == default
+assert values(run(energy + "mode we2is2")[0]) == [29, default[1]]
 
 output, summary, sia = run(energy + "sets first\nsummary on\nsia on\nsia_matrix on")
 assert values(output) == [3, 3]
@@ -115,7 +117,8 @@ for penalty, optimize in (("zgrad", False), ("rmsd", True)):
     assert len(reported) == (1 if penalty == "zgrad" else 2)
     assert all(math.isclose(float(x), values(scaled[0])[1], abs_tol=0.001) for x in reported)
 
-for option, message in (("wmode other", "Unknown wmode"),
-                        ("wreference other", "Unknown wreference"),
-                        ("temperature 0", "Temperature must be positive")):
+for option, message in (("mode other", "Unknown value for mode"),
+                        ("wmode other", "Unknown value for wmode"),
+                        ("wreference other", "Unknown value for wreference"),
+                        ("temperature 0", "temperature must be positive")):
     run(energy + option, failure=message)

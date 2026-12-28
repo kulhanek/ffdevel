@@ -30,11 +30,31 @@ integer,parameter       :: EE_LOG       = 3 ! log
 
 ! ------------------------------------------------------------------------------
 
-integer,parameter       :: EM_WE2IS2    = 1 ! w * e^2 / s^2
-integer,parameter       :: EM_WEIS      = 2 ! w * e / s
+integer,parameter       :: EM_WE2IS2    = 0 ! w * e^2 / s^2
+integer,parameter       :: EM_WEIS      = 1 ! w * e / s
 
-integer,parameter :: WM_AUTO = 1, WM_UNIFORM = 2, WM_BOLTZMANN = 3
-integer,parameter :: WR_SET_MIN = 1, WR_SELECTED_MIN = 2, WR_TARGET = 3
+character(len=16),parameter :: EM_NAMES(0:1) = &
+    [character(len=16) :: 'we2is2', 'weis']
+
+! ------------------------------------------------------------------------------
+
+integer,parameter :: WM_AUTO            = 0
+integer,parameter :: WM_UNIFORM         = 1
+integer,parameter :: WM_BOLTZMANN       = 2
+
+character(len=16),parameter :: WM_NAMES(0:2) = &
+    [character(len=16) :: 'auto', 'uniform', 'boltzmann']
+
+! ------------------------------------------------------------------------------
+
+integer,parameter :: WR_SET_MIN         = 0
+integer,parameter :: WR_SELECTED_MIN    = 1
+integer,parameter :: WR_TARGET          = 2
+
+character(len=16),parameter :: WR_NAMES(0:2) = &
+    [character(len=16) :: 'set_min', 'selected_min', 'target']
+
+! ------------------------------------------------------------------------------
 
 type PointWeightsType
     real(DEVDP),allocatable :: values(:)
@@ -276,6 +296,7 @@ end function is_set_selected
 subroutine load_errfce(err_item,fin)
 
     use ffdev_targetset_dat, only: sets,nsets
+    use ffdev_control_utils
     use prmfile
     use ffdev_utils
 
@@ -283,71 +304,19 @@ subroutine load_errfce(err_item,fin)
     class(ErrorFceType) :: err_item
     type(PRMFILE_TYPE)  :: fin
     ! --------------------------------------------
-    character(MAX_TITLE)        :: mode
     character(PRMFILE_MAX_PATH) :: field
     integer                     :: i,iset
     ! --------------------------------------------------------------------------
 
-    ! load setup
-    if( prmfile_get_logical_by_key(fin,'enabled', err_item%Enabled)) then
-        write(DEV_OUT,110) prmfile_onoff(err_item%Enabled)
-    else
-        write(DEV_OUT,115) prmfile_onoff(err_item%Enabled)
-    end if
-    if( prmfile_get_logical_by_key(fin,'summary', err_item%PrintSummary)) then
-        write(DEV_OUT,130) prmfile_onoff(err_item%PrintSummary)
-    else
-        write(DEV_OUT,135) prmfile_onoff(err_item%PrintSummary)
-    end if
-    if( prmfile_get_logical_by_key(fin,'sia', err_item%SIA)) then
-        write(DEV_OUT,180) prmfile_onoff(err_item%SIA)
-    else
-        write(DEV_OUT,185) prmfile_onoff(err_item%SIA)
-    end if
-    if( prmfile_get_logical_by_key(fin,'sia_matrix', err_item%PrintSIAMatrix)) then
-        write(DEV_OUT,190) prmfile_onoff(err_item%PrintSIAMatrix)
-    else
-        write(DEV_OUT,195) prmfile_onoff(err_item%PrintSIAMatrix)
-    end if
-    if( prmfile_get_real8_by_key(fin,'scale_fac', err_item%ScaleFac)) then
-        write(DEV_OUT,150) err_item%ScaleFac
-    else
-        write(DEV_OUT,155) err_item%ScaleFac
-    end if
-    if( prmfile_get_real8_by_key(fin,'weight', err_item%Weight)) then
-        write(DEV_OUT,120) err_item%Weight
-    else
-        write(DEV_OUT,125) err_item%Weight
-    end if
-
-    select case(err_item%ErrorMode)
-        case(EM_WE2IS2)
-            mode = 'we2is2'
-        case(EM_WEIS)
-            mode = 'weis'
-    end select
-
-    if( prmfile_get_string_by_key(fin,'mode', mode)) then
-        write(DEV_OUT,160) mode
-    else
-        write(DEV_OUT,165) mode
-    end if
-
-    select case(trim(mode))
-        case('we2is2')
-            err_item%ErrorMode = EM_WE2IS2
-        case('weis')
-            err_item%ErrorMode = EM_WEIS
-        case default
-            call ffdev_utils_exit(DEV_ERR,1,'Not implemented in error mode '''//trim(mode)//''' in load_errfce!')
-    end select
-
-
-    if( prmfile_get_logical_by_key(fin,'onlyffopt', err_item%OnlyFFOpt)) then
-        write(DEV_OUT,140) prmfile_onoff(err_item%OnlyFFOpt)
-    else
-        write(DEV_OUT,145) prmfile_onoff(err_item%OnlyFFOpt)
-    end if
+    ! Read common penalty settings.
+    call ffdev_ctrl_read_logical(fin,'Error enabled (enabled)',err_item%Enabled)
+    call ffdev_ctrl_read_logical(fin,'Print error summary (summary)',err_item%PrintSummary)
+    call ffdev_ctrl_read_logical(fin,'Sensitivity and Identifiability (sia)',err_item%SIA)
+    call ffdev_ctrl_read_logical(fin,'Print sensitivity matrix (sia_matrix)',err_item%PrintSIAMatrix)
+    call ffdev_ctrl_read_real8(fin,'Scale factor (scale_fac)',err_item%ScaleFac,'F21.8')
+    call ffdev_ctrl_read_real8(fin,'Error weight (weight)',err_item%Weight,'F21.8')
+    call ffdev_ctrl_read_keyitem(fin,'Error mode (mode)',EM_NAMES,err_item%ErrorMode)
+    call ffdev_ctrl_read_logical(fin,'Only FFopt related (onlyffopt)',err_item%OnlyFFOpt)
 
     ! Resolve target names once, retaining global indices for references and SIA.
     if( allocated(err_item%SetMask) ) deallocate(err_item%SetMask)
@@ -392,62 +361,12 @@ subroutine load_errfce(err_item,fin)
             return
     end select
 
-    mode = 'auto'
-    if( prmfile_get_string_by_key(fin,'wmode',mode) ) then
-        select case(trim(mode))
-            case('auto')
-                err_item%WMode = WM_AUTO
-            case('uniform')
-                err_item%WMode = WM_UNIFORM
-            case('boltzmann')
-                err_item%WMode = WM_BOLTZMANN
-            case default
-                call ffdev_utils_exit(DEV_ERR,1,'Unknown wmode: '//trim(mode))
-        end select
-    end if
-    write(DEV_OUT,'(a,a12)') 'Point weights (wmode)                  = ',trim(mode)
-
-    mode = 'set_min'
-    if( prmfile_get_string_by_key(fin,'wreference',mode) ) then
-        select case(trim(mode))
-            case('set_min')
-                err_item%WReference = WR_SET_MIN
-            case('selected_min')
-                err_item%WReference = WR_SELECTED_MIN
-            case('target')
-                err_item%WReference = WR_TARGET
-            case default
-                call ffdev_utils_exit(DEV_ERR,1,'Unknown wreference: '//trim(mode))
-        end select
-    end if
-    write(DEV_OUT,'(a,a12)') 'Energy origin (wreference)             = ',trim(mode)
-    if( prmfile_get_real8_by_key(fin,'temperature',err_item%Temperature) ) then
-        if( err_item%Temperature <= 0.0d0 ) call ffdev_utils_exit(DEV_ERR,1,'Temperature must be positive!')
-    end if
-    if( err_item%WMode == WM_BOLTZMANN ) then
-        write(DEV_OUT,'(a,f21.8)') 'Temperature (temperature)              = ',err_item%Temperature
-    end if
-    if( prmfile_get_real8_by_key(fin,'maxene',err_item%MaxEne) ) then
-        write(DEV_OUT,'(a,f21.8)') 'Maximum energy (maxene)                = ',err_item%MaxEne
-    end if
+    ! Read point weighting options for the selected target sets.
+    call ffdev_ctrl_read_keyitem(fin,'Point weights (wmode)',WM_NAMES,err_item%WMode)
+    call ffdev_ctrl_read_keyitem(fin,'Energy origin (wreference)',WR_NAMES,err_item%WReference)
+    call ffdev_ctrl_read_positive_real8(fin,'Temperature (temperature)',err_item%Temperature,fmt='F21.8')
+    call ffdev_ctrl_read_real8(fin,'Maximum energy (maxene)',err_item%MaxEne,'F21.8')
     call prepare_point_weights(err_item)
-
-110  format ('Error enabled (enabled)                = ',a12)
-115  format ('Error enabled (enabled)                = ',a12,'                  (default)')
-130  format ('Print error summary (summary)          = ',a12)
-135  format ('Print error summary (summary)          = ',a12,'                  (default)')
-150  format ('Scale factor (scale_fac)               = ',f21.8)
-155  format ('Scale factor (scale_fac)               = ',f21.8,'         (default)')
-120  format ('Error weight (weight)                  = ',f21.8)
-125  format ('Error weight (weight)                  = ',f21.8,'         (default)')
-160  format ('Error mode (mode)                      = ',a12)
-165  format ('Error mode (mode)                      = ',a12,'                  (default)')
-140  format ('Only FFopt related (onlyffopt)         = ',a12)
-145  format ('Only FFopt related (onlyffopt)         = ',a12,'                  (default)')
-180  format ('Sensitivity and Identifiability (sia)  = ',a12)
-185  format ('Sensitivity and Identifiability (sia)  = ',a12,'                  (default)')
-190  format ('Print sensitivity matrix (sia_matrix)  = ',a12)
-195  format ('Print sensitivity matrix (sia_matrix)  = ',a12,'                  (default)')
 
 end subroutine load_errfce
 
