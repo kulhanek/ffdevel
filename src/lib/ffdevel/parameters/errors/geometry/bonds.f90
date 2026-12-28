@@ -26,12 +26,8 @@ use ffdev_errors_dat
 
 type, extends(ErrorFceType) :: TypeEFTBonds
 
-    logical         :: BoltzmannWeights         ! extra Boltzmann weights from target energies
-
     contains
         ! executive methods
-        procedure   :: init_errfce              => ffdev_err_bonds_init
-        procedure   :: load_errfce              => ffdev_err_bonds_ctrl
         procedure   :: set_title_errfce         => ffdev_err_bonds_set_title
         procedure   :: calc_errfce              => ffdev_err_bonds_error
         procedure   :: print_sia_summary_errfce => ffdev_err_bonds_sia
@@ -40,51 +36,6 @@ type, extends(ErrorFceType) :: TypeEFTBonds
 end type TypeEFTBonds
 
 contains
-
-! ==============================================================================
-! subroutine ffdev_err_bonds_init
-! ==============================================================================
-
-subroutine ffdev_err_bonds_init(err_item)
-
-    implicit none
-    class(TypeEFTBonds)     :: err_item
-    ! --------------------------------------------------------------------------
-
-    call err_item%ErrorFceType%init_errfce()
-
-    err_item%BoltzmannWeights = .false.
-
-end subroutine ffdev_err_bonds_init
-
-! ==============================================================================
-! subroutine ffdev_err_bonds_ctrl
-! ==============================================================================
-
-subroutine ffdev_err_bonds_ctrl(err_item,fin)
-
-    use ffdev_errors_dat
-    use ffdev_utils
-    use ffdev_errors_utils
-    use prmfile
-
-    implicit none
-    class(TypeEFTBonds)         :: err_item
-    type(PRMFILE_TYPE)          :: fin
-    ! --------------------------------------------------------------------------
-
-    call err_item%ErrorFceType%load_errfce(fin)
-
-    if( prmfile_get_logical_by_key(fin,'bweight', err_item%BoltzmannWeights)) then
-        write(DEV_OUT,170) prmfile_onoff(err_item%BoltzmannWeights)
-    else
-        write(DEV_OUT,175) prmfile_onoff(err_item%BoltzmannWeights)
-    end if
-
-170  format ('Extra Boltzmann weight (bweight)       = ',a12)
-175  format ('Extra Boltzmann weight (bweight)       = ',a12,'                  (default)')
-
-end subroutine ffdev_err_bonds_ctrl
 
 !===============================================================================
 ! Subroutine:  ffdev_err_bonds_set_title
@@ -144,9 +95,6 @@ subroutine ffdev_err_bonds_error(err_item)
                 ! write(*,*) d0, dt
                 err = d0 - dt
                 w = sets(i)%geo(j)%weight
-                if( (w .eq. 1.0d0) .and. err_item%BoltzmannWeights .and. (.not. sets(i)%isref) ) then
-                    w = w * exp( -sets(i)%geo(j)%trg_energy / (DEV_Rgas*sets(i)%temperature))
-                end if
                 seterrbonds = seterrbonds +  w * err**2
                 totw = totw + w
             end do
@@ -172,7 +120,7 @@ subroutine ffdev_err_bonds_sia(err_item)
     class(TypeEFTBonds) :: err_item
     ! --------------------------------------------------------------------------
 
-    call ffdev_err_geometry_sia_summary(err_item,SIA_BONDS,bweight=err_item%BoltzmannWeights)
+    call ffdev_err_geometry_sia_summary(err_item,SIA_BONDS)
 
 end subroutine ffdev_err_bonds_sia
 

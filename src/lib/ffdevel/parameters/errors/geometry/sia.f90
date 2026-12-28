@@ -37,7 +37,7 @@ contains
 ! Each penalty selects and normalizes its own residuals.
 ! ==============================================================================
 
-subroutine ffdev_err_geometry_sia_summary(err_item,observable,bweight,lock,mw,alpha,position)
+subroutine ffdev_err_geometry_sia_summary(err_item,observable,lock,mw,alpha,position)
 
     use ffdev_targetset_dat, only: sets,nsets,TOPOLOGY,GEOMETRY
     use ffdev_geometry, only: ffdev_geometry_get_length
@@ -46,7 +46,7 @@ subroutine ffdev_err_geometry_sia_summary(err_item,observable,bweight,lock,mw,al
 
     class(ErrorFceType)             :: err_item
     integer,intent(in)              :: observable
-    logical,optional,intent(in)     :: bweight,lock,mw
+    logical,optional,intent(in)     :: lock,mw
     real(DEVDP),optional,intent(in) :: alpha,position
     ! --------------------------------------------
     type(SIA_TYPE)                  :: sia
@@ -55,14 +55,12 @@ subroutine ffdev_err_geometry_sia_summary(err_item,observable,bweight,lock,mw,al
     integer,allocatable             :: phase(:),component(:)
     real(DEVDP),allocatable         :: jac(:,:)
     real(DEVDP)                     :: w,totw,denom
-    logical                         :: boltzmann,local_cache
+    logical                         :: local_cache
     ! --------------------------------------------------------------------------
 
     call ffdev_sia_init(sia)
     sia%relaxed = .true.
     sia%numerical = .true.
-    boltzmann = .false.
-    if( present(bweight) ) boltzmann = bweight
     local_cache = .not. allocated(sia_cache)
     if( local_cache ) allocate(sia_cache(nsets))
     totw = 0.0d0
@@ -93,9 +91,6 @@ subroutine ffdev_err_geometry_sia_summary(err_item,observable,bweight,lock,mw,al
                     if( .not. g%trg_crd_optimized .or. g%trg_crd_optfailed ) cycle
                     if( observable == SIA_RMSD .and. .not. g%trg_crd_loaded ) cycle
                     w = g%weight
-                    if( (w .eq. 1.0d0) .and. boltzmann .and. .not. sets(i)%isref ) then
-                        w = w*exp(-g%trg_energy/(DEV_Rgas*sets(i)%temperature))
-                    end if
 
                     ! Bound the Cartesian workspace even for all interfragment pairs.
                     do first=1,n,batch

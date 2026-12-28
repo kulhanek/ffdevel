@@ -54,18 +54,15 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
     logical                                             :: allow_nopoints
     type(set_records),optional,allocatable,intent(out)  :: records(:)
     ! --------------------------------------------
-    character(PRMFILE_MAX_PATH)     :: string,topin,key,geoname,sweight,field,wmode,solname
+    character(PRMFILE_MAX_PATH)     :: string,topin,key,geoname,sweight,field,solname
     integer                         :: i,j,k,l,alloc_status,minj,npoints,ai
     logical                         :: data_avail,rst,shift2zero,stream
-    real(DEVDP)                     :: minenergy,weight,deftemperature,maxene,relative_energy
+    real(DEVDP)                     :: minenergy,weight,maxene,relative_energy
     logical,allocatable             :: excluded(:)
     type(GEOMETRY),pointer          :: kept_geos(:)
     type(point_record),allocatable  :: kept_records(:)
     integer                         :: nkept
     ! --------------------------------------------------------------------------
-
-    ! employed in weights by Boltzmann
-    deftemperature = 300.0d0
 
     write(DEV_OUT,*)
     call ffdev_utils_heading(DEV_OUT,'{TARGETS}', ':')
@@ -287,20 +284,6 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
             write(DEV_OUT,125) prmfile_onoff(sets(i)%savexyzr)
         end if
 
-        wmode = 'auto'
-        if( prmfile_get_string_by_key(fin,'wmode', wmode)) then
-            write(DEV_OUT,90) trim(wmode)
-        else
-            write(DEV_OUT,95) trim(wmode)
-        end if
-
-        sets(i)%temperature = deftemperature
-        if( prmfile_get_real8_by_key(fin,'temperature', sets(i)%temperature)) then
-            write(DEV_OUT,400) sets(i)%temperature
-        else
-            write(DEV_OUT,405) sets(i)%temperature
-        end if
-
         maxene = -1.0d0
         if( prmfile_get_real8_by_key(fin,'maxene',maxene) ) then
             write(DEV_OUT,410) maxene
@@ -468,25 +451,6 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
                     sets(i)%geo(j)%trg_freq_loaded =  .true.
                 end if
 
-                ! overwrite weights
-                select case(trim(wmode))
-                    case('auto')
-                        ! nothing to be here
-                    case('ire2')
-                        if( sets(i)%geo(j)%trg_ene_loaded ) then
-                            if( sets(i)%geo(j)%trg_energy .ne. 0d0 ) then
-                                sets(i)%geo(j)%weight = 1.0d0 / sets(i)%geo(j)%trg_energy**2
-                            end if
-                        end if
-                    case('boltzmann')
-                        ! for this we need relative energy - it is recalculated later
-!                       if( sets(i)%geo(j)%trg_ene_loaded ) then
-!                           sets(i)%geo(j)%weight = exp( -sets(i)%geo(j)%trg_energy / (DEV_Rgas*sets(i)%temperature))
-!                       end if
-                    case default
-                        call ffdev_utils_exit(DEV_ERR,1,'Unsupported wmode ''' // trim(wmode) // '''!')
-                end select
-
                 if( sets(i)%geo(j)%trg_ene_loaded ) then
                     call ffdev_geometry_info_point(sets(i)%geo(j),GEO_INFO_ABSENERGY)
                 else
@@ -532,16 +496,6 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
                     sets(i)%geo(j)%trg_energy = sets(i)%geo(j)%trg_energy - sets( sets(i)%refs(k) )%geo(1)%trg_energy
                 end do
 
-                ! overwrite weights
-                select case(trim(wmode))
-                    case('auto')
-                        ! skip
-                    case('boltzmann')
-                        sets(i)%geo(j)%weight = exp( -sets(i)%geo(j)%trg_energy / (DEV_Rgas*sets(i)%temperature))
-                    case default
-                        call ffdev_utils_exit(DEV_ERR,1,'Unsupported wmode ''' // trim(wmode) // '''!')
-                end select
-
                 call ffdev_geometry_info_point(sets(i)%geo(j),GEO_INFO_RELENERGY)
             end do
         end if
@@ -578,25 +532,13 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
                     if( .not. sets(i)%geo(j)%trg_ene_loaded ) cycle
                     sets(i)%geo(j)%trg_energy = sets(i)%geo(j)%trg_energy - minenergy
 
-                    ! overwrite weights
-                    select case(trim(wmode))
-                        case('auto')
-                            ! skip
-                        case('boltzmann')
-                            if( sets(i)%geo(j)%trg_ene_loaded ) then
-                                sets(i)%geo(j)%weight = exp( -sets(i)%geo(j)%trg_energy / (DEV_Rgas*sets(i)%temperature))
-                            end if
-                        case default
-                            call ffdev_utils_exit(DEV_ERR,1,'Unsupported wmode ''' // trim(wmode) // '''!')
-                    end select
-
                     call ffdev_geometry_info_point(sets(i)%geo(j),GEO_INFO_RELENERGY)
                 end do
             end if
         end if
 
-        ! Apply the cutoff after all weight updates. Use the current minimum
-        ! so the relative energy is independent of the shift2zero setting.
+        ! Apply the cutoff relative to the current minimum
+        ! so the result is independent of the shift2zero setting.
         if( (maxene .ge. 0.0d0) .and. (minj .gt. 0) ) then
             write(DEV_OUT,*)
             write(DEV_OUT,310) maxene
@@ -692,11 +634,6 @@ subroutine ffdev_targetset_ctrl(fin,allow_nopoints,records)
 120 format('Save final xyzr geometry (savexyzr)     = ',a12)
 125 format('Save final xyzr geometry (savexyzr)     = ',a12,'                  (default)')
 
- 90 format('Point weights mode (wmode)              = ',a12)
- 95 format('Point weights mode (wmode)              = ',a12,'                  (default)')
-
-400 format('Temperature (temperature)               = ',F20.2)
-405 format('Temperature (temperature)               = ',F20.2,'          (default)')
 410 format('Maximum relative energy (maxene)        = ',F20.6)
 
 110 format('Do not calculate frequencies (nofreq)   = ',a12)
