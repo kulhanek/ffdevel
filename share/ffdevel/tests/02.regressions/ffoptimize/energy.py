@@ -24,7 +24,7 @@ def run(groups=fixture, options=center, refs=False, stretch=False, delta=0, fail
         (work / "ref.pts").write_text(xyz + "ENERGY\n0\n")
         for i, group in enumerate(groups):
             targets += f"[SET]\nname set{i}\ntopology sys.stop\n"
-            if refs:
+            if refs is True or (refs and i in refs):
                 targets += "references ref\n"
             for j, (energy, weight) in enumerate(group):
                 coords = xyz.replace("1.9380000", f"{1.938 + j * 0.1:.7f}") if stretch else xyz
@@ -177,3 +177,55 @@ assert [row[1] for row in matrix(sia)] == [2, 3]
 before, after = run(stretch=True, repeat=True)[1].split("# Energy reference mode:")[1:]
 assert table(before) == table(run(stretch=True)[1])
 assert table(after) == table(run(stretch=True, delta=1)[1])
+
+# One energy section pools its selected sets, preserving differences between
+# their means. The effective weight sums are 4 and 2, respectively.
+group = "reference group_centered"
+values, summary, sia, _ = run(options=group, refs=True)
+stats = table(summary)
+offset = (4*5.5 + 2*101)/6
+assert "group_centered sensitivity" in sia
+assert "Energy reference mode: group_centered" in summary
+assert stats["ALL"][:3] == [5, 6, None]
+square = 0
+for index, observations in enumerate(fixture, 2):
+    close(stats[str(index)][2], offset)
+    local = sum(w*(-e-offset)**2 for e, w in observations)
+    close(stats[str(index)][3], math.sqrt(local/stats[str(index)][1]))
+    square += local
+close(stats["ALL"][3], math.sqrt(square/6))
+close(values[1], math.sqrt(square/6), 0.0005)
+for row, (energy, _) in zip(points(summary), fixture[0]+fixture[1]):
+    close(row[-1], -energy-offset)
+
+# Empty and unselected sets contribute nothing. A singleton still carries
+# information when a second set supplies another observation.
+selected = group + "\nsets set0 set1 set2"
+groups = [[(0, 0)], [(1, 1)], [(5, 3)], [(100, 1)]]
+_, summary, sia, _ = run(groups, selected)
+assert list(table(summary)) == ["2", "3", "4", "ALL"]
+assert table(summary)["2"] == [0, 0, None, None]
+assert [r[-1] for r in points(summary)] == [3, -1]
+assert [r[0] for r in matrix(sia)] == [3, 4]
+assert table(run(groups, group + "\nsets set0")[1])["ALL"] == [0, 0, None, 0]
+assert table(run(options=group + "\nsets set0")[1]) == table(run(fixture[:1])[1])
+for scale in ("rel", "log"):
+    run(options=group + "\nscale " + scale, failure="requires scale abs")
+
+# The weighted derivative mean spans both sets, including a singleton.
+args = dict(groups=[fixture[0], fixture[1][:1]], options=group, stretch=True, identity=True)
+jac = matrix(run(**args)[2])
+minus, plus = [points(run(delta=d, **args)[1]) for d in (-1, 1)]
+assert len(jac) == len(minus) == len(plus) == 4 and jac[-1][3] != 0
+for row, left, right in zip(jac, minus, plus):
+    assert row[:2] == left[:2] == right[:2]
+    close(row[3], math.sqrt(left[2]/5)*(right[-1]-left[-1])/2)
+
+# Only the second set subtracts the reference geometry. Its reference
+# derivative must be included before the shared mean is removed.
+args.update(refs={1}, identity=False)
+jac = matrix(run(**args)[2])
+minus, plus = [points(run(delta=d, **args)[1]) for d in (-1, 1)]
+assert len(jac) == 4
+for row, left, right in zip(jac, minus, plus):
+    close(row[3], math.sqrt(left[2]/5)*(right[-1]-left[-1])/2)

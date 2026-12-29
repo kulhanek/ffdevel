@@ -24,11 +24,13 @@ use ffdev_errors_dat
 
 !===============================================================================
 
+private :: prepare_energy_sets, center_energy_rows
 private :: energy_observation, energy_sia, collect_energy_set, evaluate_energy, absolute_residual
 
 integer,parameter,private          :: REF_EXPLICIT = 0
 integer,parameter,private          :: REF_CENTERED = 1
-character(len=8),parameter,private :: REF_NAMES(0:1) = ['explicit', 'centered']
+integer,parameter,private          :: REF_GROUP_CENTERED = 2
+character(len=14),parameter,private :: REF_NAMES(0:2) = [character(14) :: 'explicit', 'centered', 'group_centered']
 
 type, private :: ENERGY_SET
     logical                  :: selected
@@ -104,8 +106,8 @@ subroutine ffdev_err_energy_ctrl(err_item,fin)
     ! Centering is defined only for absolute energy differences.
     call ffdev_ctrl_read_keyitem(fin,'Error scale (scale)',EE_NAMES,err_item%EnergyErrorMode)
     call ffdev_ctrl_read_keyitem(fin,'Energy reference (reference)',REF_NAMES,err_item%ReferenceMode)
-    if( err_item%ReferenceMode == REF_CENTERED .and. err_item%EnergyErrorMode /= EE_ABS ) then
-        call ffdev_utils_exit(DEV_ERR,1,'Energy reference centered requires scale abs.')
+    if( err_item%ReferenceMode /= REF_EXPLICIT .and. err_item%EnergyErrorMode /= EE_ABS ) then
+        call ffdev_utils_exit(DEV_ERR,1,'Energy reference '//trim(REF_NAMES(err_item%ReferenceMode))//' requires scale abs.')
     end if
 
     ! Read independent upper and lower target energy limits in kcal/mol.
@@ -175,7 +177,7 @@ subroutine collect_energy_set(item,i,group)
         associate(g => sets(i)%geo(j))
             if( .not. energy_observation(item,g) ) cycle
             w = item%get_pts_weight(i,j)
-            if( item%ReferenceMode == REF_CENTERED ) then
+            if( item%ReferenceMode /= REF_EXPLICIT ) then
                 if( .not. ieee_is_finite(w) .or. w < 0.0d0 ) then
                     call ffdev_utils_exit(DEV_ERR,1,'Centered energy requires finite nonnegative weights.')
                 end if
@@ -187,7 +189,7 @@ subroutine collect_energy_set(item,i,group)
             group%sumw = group%sumw + w
 
             ! Remove the common origin before summation, including for singletons.
-            if( item%ReferenceMode /= REF_CENTERED ) cycle
+            if( item%ReferenceMode == REF_EXPLICIT ) cycle
             difference = g%total_ene - g%trg_energy
             if( group%count == 1 ) group%anchor = difference
             group%shift = group%shift + w*(difference-group%anchor)
@@ -196,6 +198,41 @@ subroutine collect_energy_set(item,i,group)
     if( group%sumw > 0.0d0 ) group%shift = group%shift/group%sumw
 
 end subroutine collect_energy_set
+
+! ==============================================================================
+! subroutine prepare_energy_sets
+! Collect eligible observations for item in groups indexed by global set.
+! For group_centered, combine the anchored set means into one offset (kcal/mol).
+! ==============================================================================
+
+subroutine prepare_energy_sets(item,groups)
+
+    implicit none
+    class(TypeEFTEnergy),intent(in) :: item
+    type(ENERGY_SET),intent(out)    :: groups(:)
+    ! -------------------------------------------
+    integer                         :: i
+    real(DEVDP)                     :: anchor,shift,total
+    ! --------------------------------------------------------------------------
+
+    total = 0.0d0
+    shift = 0.0d0
+    do i=1,size(groups)
+        call collect_energy_set(item,i,groups(i))
+        if( item%ReferenceMode /= REF_GROUP_CENTERED ) cycle
+        if( groups(i)%count == 0 ) cycle
+
+        ! Express every mean relative to the first point in the selection.
+        if( total == 0.0d0 ) anchor = groups(i)%anchor
+        shift = shift + groups(i)%sumw*((groups(i)%anchor-anchor)+groups(i)%shift)
+        total = total + groups(i)%sumw
+    end do
+    if( total > 0.0d0 ) then
+        groups%anchor = anchor
+        groups%shift = shift/total
+    end if
+
+end subroutine prepare_energy_sets
 
 ! ==============================================================================
 ! function absolute_residual
@@ -248,17 +285,20 @@ real(DEVDP) function evaluate_energy(item,report)
     class(TypeEFTEnergy),intent(in) :: item
     logical,intent(in)              :: report
     ! -------------------------------------------
-    type(ENERGY_SET)                :: group
+    type(ENERGY_SET),target  :: groups(nsets)
+    type(ENERGY_SET),pointer :: group
     integer                         :: i,j,k,npts
     real(DEVDP)                     :: err,square,set_sum,total,totw
     ! --------------------------------------------------------------------------
 
     if( report ) then
-        write(DEV_OUT,'(/,a,a)') '# Energy reference mode: ',REF_NAMES(item%ReferenceMode)
+        write(DEV_OUT,'(/,a,a)') '# Energy reference mode: ',trim(REF_NAMES(item%ReferenceMode))
         write(DEV_OUT,'(a,a)') '# Per-set energy errors, scale: ',trim(ffdev_errors_utils_scale_to_string(item%EnergyErrorMode))
         write(DEV_OUT,'(a)') '# OFFSET relative to stored energies (kcal/mol), RMSE in kcal/mol for abs, dimensionless otherwise'
         if( item%ReferenceMode == REF_CENTERED ) then
             write(DEV_OUT,'(a)') '# Singletons retain their weight with zero residual and sensitivity.'
+        else if( item%ReferenceMode == REF_GROUP_CENTERED ) then
+            write(DEV_OUT,'(a)') '# One offset is shared by all selected sets in this energy section.'
         end if
         write(DEV_OUT,10) '# SET','NPTS','SUM(W)','OFFSET','RMSE','NAME'
     end if
@@ -267,8 +307,9 @@ real(DEVDP) function evaluate_energy(item,report)
     npts = 0
     total = 0.0d0
     totw = 0.0d0
+    call prepare_energy_sets(item,groups)
     do i=1,nsets
-        call collect_energy_set(item,i,group)
+        group => groups(i)
         if( .not. group%selected ) cycle
         set_sum = 0.0d0
         do k=1,group%count
@@ -329,14 +370,15 @@ subroutine ffdev_err_energy_summary(err_item)
     real(DEVDP)         :: lerr,lserr,maxerr,atotw,rtotw,ltotw,w
     integer             :: i,j,k
     logical             :: centered
-    type(ENERGY_SET)    :: group
+    type(ENERGY_SET),target  :: groups(nsets)
+    type(ENERGY_SET),pointer :: group
     real(DEVDP)         :: rmse
     ! --------------------------------------------------------------------------
 
     if( .not. err_item%PrintSummary ) return
 
     rmse = evaluate_energy(err_item,.true.)
-    centered = err_item%ReferenceMode == REF_CENTERED
+    centered = err_item%ReferenceMode /= REF_EXPLICIT
     write(DEV_OUT,*)
     write(DEV_OUT,5)
     if( centered ) then
@@ -357,8 +399,9 @@ subroutine ffdev_err_energy_summary(err_item)
 
     maxerr = 0.0d0
 
+    call prepare_energy_sets(err_item,groups)
     do i=1,nsets
-        call collect_energy_set(err_item,i,group)
+        group => groups(i)
         do k=1,group%count
             j = group%ids(k)
             w = group%weights(k)
@@ -479,7 +522,7 @@ logical function energy_observation(item,geo)
     ! The optimizer marks even failed runs as optimized. Preserve the legacy
     ! explicit status check, but keep failures out of both centered means.
     if( geo%trg_crd_optfailed ) then
-        if( .not. geo%trg_crd_optimized .or. item%ReferenceMode == REF_CENTERED ) return
+        if( .not. geo%trg_crd_optimized .or. item%ReferenceMode /= REF_EXPLICIT ) return
     end if
     if( item%EnableMaxFilter .and. geo%trg_energy > item%MaxTargetEnergy ) return
     if( item%EnableMinFilter .and. geo%trg_energy < item%MinTargetEnergy ) return
@@ -494,6 +537,47 @@ logical function energy_observation(item,geo)
 end function energy_observation
 
 !===============================================================================
+! subroutine center_energy_rows
+! Center folded, unweighted derivatives from first through the last row of sia.
+! Obtain effective weights from item using the original set and geometry IDs.
+! Apply square-root weights here and leave global normalization to SIA reporting.
+! ==============================================================================
+
+subroutine center_energy_rows(item,sia,first)
+
+    use ffdev_sia_dat, only: SIA_TYPE
+
+    implicit none
+    class(TypeEFTEnergy),intent(in) :: item
+    type(SIA_TYPE),intent(inout)    :: sia
+    integer,intent(in)              :: first
+    ! -------------------------------------------
+    integer                         :: k
+    real(DEVDP)                     :: total,weights(first:sia%nrows)
+    real(DEVDP)                     :: anchor(size(sia%ids)),shift(size(sia%ids))
+    ! --------------------------------------------------------------------------
+
+    if( first > sia%nrows ) return
+
+    ! Anchor the weighted mean to remove constant columns exactly.
+    anchor = sia%jac(first,:)
+    shift = 0.0d0
+    total = 0.0d0
+    do k=first,sia%nrows
+        weights(k) = item%get_pts_weight(sia%source(1,k),sia%source(2,k))
+        sia%jac(k,:) = sia%jac(k,:) - anchor
+        shift = shift + weights(k)*sia%jac(k,:)
+        total = total + weights(k)
+    end do
+
+    shift = shift/total
+    do k=first,sia%nrows
+        sia%jac(k,:) = sqrt(weights(k))*(sia%jac(k,:)-shift)
+    end do
+
+end subroutine center_energy_rows
+
+! ==============================================================================
 ! subroutine energy_sia
 ! Report normalized energy sensitivities for err_item using global point weights.
 ! ==============================================================================
@@ -509,10 +593,10 @@ subroutine energy_sia(err_item)
     class(TypeEFTEnergy)    :: err_item
     ! -------------------------------------------
     type(SIA_TYPE)          :: sia
-    integer                 :: i,j,k,r,n,point
+    integer                 :: i,j,k,r,n,point,first
     logical                 :: need_refs
     real(DEVDP)             :: totw,scale,w
-    real(DEVDP),allocatable :: grad(:),refgrad(:),rows(:,:)
+    real(DEVDP),allocatable :: grad(:),refgrad(:)
     type(ENERGY_SET)        :: group
     character(64)           :: title
     ! --------------------------------------------------------------------------
@@ -522,43 +606,22 @@ subroutine energy_sia(err_item)
     allocate(grad(n),refgrad(n))
     totw = 0.0d0
     title = 'Energy '//trim(ffdev_errors_utils_scale_to_string(err_item%EnergyErrorMode))
-    if( err_item%ReferenceMode == REF_CENTERED ) title = trim(title)//' centered'
+    if( err_item%ReferenceMode /= REF_EXPLICIT ) title = trim(title)//' '//trim(REF_NAMES(err_item%ReferenceMode))
     observations: do i=1,nsets
         if( size(sia%ids) == 0 ) exit
         call collect_energy_set(err_item,i,group)
         if( group%count == 0 ) cycle
 
-        ! Subtract the first raw derivative before averaging. Uniform reference
-        ! derivatives cancel, and a singleton produces an exactly zero row.
-        if( err_item%ReferenceMode == REF_CENTERED ) then
-            allocate(rows(n,group%count))
-            refgrad = 0.0d0
-            do point=1,group%count
-                j = group%ids(point)
-                w = group%weights(point)
-                totw = totw + w
-                call ffdev_sia_energy_row(sets(i)%top,sets(i)%geo(j),rows(:,point))
-                if( point == 1 ) grad = rows(:,point)
-                rows(:,point) = rows(:,point) - grad
-                refgrad = refgrad + w*rows(:,point)
-            end do
-            refgrad = refgrad/group%sumw
-            do point=1,group%count
-                grad = sqrt(group%weights(point))*(rows(:,point)-refgrad)
-                call ffdev_sia_add_block(sia,reshape(grad,[1,n]),i,group%ids(point))
-            end do
-            deallocate(rows)
-            cycle
-        end if
-
-        ! Explicit derivatives include the reference systems and scale factor.
-        need_refs = .true.
+        ! A reference derivative cancels within a set, but can differ between
+        ! sets sharing one offset. In that case differentiate stored energies.
+        first = sia%nrows + 1
+        refgrad = 0.0d0
+        need_refs = err_item%ReferenceMode /= REF_CENTERED
         do point=1,group%count
             j = group%ids(point)
             w = group%weights(point)
             associate(g => sets(i)%geo(j))
                 if( need_refs ) then
-                    refgrad = 0.0d0
                     do k=1,sets(i)%nrefs
                         r = sets(i)%refs(k)
                         call ffdev_sia_energy_row(sets(r)%top,sets(r)%geo(1),grad)
@@ -567,7 +630,8 @@ subroutine energy_sia(err_item)
                     need_refs = .false.
                 end if
                 totw = totw+w
-                scale = sqrt(w)
+                scale = 1.0d0
+                if( err_item%ReferenceMode == REF_EXPLICIT ) scale = sqrt(w)
                 select case(err_item%EnergyErrorMode)
                     case(EE_REL)
                         scale = scale/g%trg_energy
@@ -578,7 +642,9 @@ subroutine energy_sia(err_item)
                 call ffdev_sia_add_block(sia,reshape(grad,[1,n]),i,j)
             end associate
         end do
+        if( err_item%ReferenceMode == REF_CENTERED ) call center_energy_rows(err_item,sia,first)
     end do observations
+    if( err_item%ReferenceMode == REF_GROUP_CENTERED ) call center_energy_rows(err_item,sia,1)
     call ffdev_sia_report(sia,trim(title),totw,err_item%PrintSIAMatrix,err_item%SIAInfo)
 end subroutine energy_sia
 

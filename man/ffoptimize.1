@@ -56,11 +56,29 @@ r   = d - c_s
 The weighted least-squares offset is recalculated at each evaluation,
 including after geometry optimization. It is subtracted from the MM total
 for this penalty only. It is neither fitted as a parameter nor saved.
-Separate sets of the same molecule have independent offsets. To retain
-relative energies between sets, use a common explicit reference or put
-the conformations into one set.
+Separate sets of the same molecule have independent offsets.
 .PP
-Both modes respect sets, loaded targets, energy filters and effective
+.B reference group_centered
+requires scale abs and fits one common offset for all non-reference sets
+selected by this [energy] section. For example, use
+.B sets scan1 scan2
+to keep the relative energies of two scans with a common energy origin.
+Omitting sets selects all non-reference sets. Use separate [energy]
+sections for independent groups, each with its own normalization.
+.PP
+.nf
+W_G = sum_group(w)
+c_G = sum_group(w d) / W_G
+r   = d - c_G
+.fi
+.PP
+The sums include every eligible point in the group. Each nonempty set
+reports the same offset and its own RMSE. The offset is recalculated at
+each evaluation. Only a shift common to the entire group cancels.
+Use consistent stored energy origins across the group, including any
+explicit reference subtraction or target shifting.
+.PP
+All modes respect sets, loaded targets, energy filters and effective
 point weights. Zero weights are excluded. Centered alignment also excludes
 failed optimizations, even when marked optimized. Explicit alignment retains
 the existing check that excludes failures marked unoptimized.
@@ -83,7 +101,11 @@ The contribution is weight times R/scale_fac for weis or weight times
 For centered SIA, each MM derivative g contributes
 sqrt(w / sum_all(w)) times (g - sum_set(w g)/W_s).
 A singleton retains its normalization weight with zero residual and zero
-sensitivity. Removing uniform sensitivities can expose parameter degeneracy
+sensitivity. For group_centered, use the derivative of the stored MM
+energy including explicit reference subtraction, and replace the set
+mean by sum_group(w g)/W_G. A one-point set can then have a nonzero
+residual and sensitivity when the group has other points.
+Removing uniform sensitivities can expose parameter degeneracy
 and need not improve variance inflation factors or the condition number.
 .SH INTERNAL HESSIAN SUMMARY
 In the {FFERROR} group, each [ihess] section controls one realm.
