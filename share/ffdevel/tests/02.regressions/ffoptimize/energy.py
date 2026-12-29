@@ -117,7 +117,8 @@ for scale in ("abs", "rel", "log"):
     assert table(default[1])["2"][0] == (2 if scale == "log" else 3)
     if scale != "abs":
         run(options=center + "\nscale " + scale, failure="requires scale abs")
-run(options="reference unknown", failure="explicit or centered")
+for key, value in (("reference", "unknown"), ("reference", "centeredX"), ("scale", "absX")):
+    run(options=f"{key} {value}", failure=f'Unknown value for {key}! Found "{value}".')
 
 for mode, expected in (("weis", 3*math.sqrt(3.5)/2), ("we2is2", 3*3.5/4)):
     result = run(options=center + f"\nmode {mode}\nweight 3\nscale_fac 2")[0]
@@ -150,11 +151,11 @@ _, summary, sia, _ = run(groups, options, stretch=True)
 assert list(table(summary)) == ["2", "ALL"]
 assert matrix(sia) == matrix(run(fixture[:1], stretch=True)[2])
 assert table(summary)["ALL"] == table(run(fixture[:1], stretch=True)[1])["ALL"]
-_, summary, sia, _ = run(options=center + "\nwreference set_min\nmaxene 0")
+_, summary, sia, _ = run(options=center + "\nwreference set_min\nwmaxene 0")
 assert table(summary)["ALL"] == [2, 2, None, 0]
 assert len(matrix(sia)) == 2 and all(not any(row[3:]) for row in matrix(sia))
 assert table(run(options=center + "\nwmode uniform")[1])["ALL"][1] == 5
-boltz = run(options=center + "\nwmode boltzmann\nwreference set_min\ntemperature 1000")[1]
+boltz = run(options=center + "\nwmode boltzmann\nwreference set_min\nwtemperature 1000")[1]
 weights = [w * math.exp(-(e+9)/1.9872065) for e, w in fixture[0]]
 close(table(boltz)["2"][1], sum(weights))
 close(sum(w*r[-1] for w, r in zip(weights, points(boltz))), 0)

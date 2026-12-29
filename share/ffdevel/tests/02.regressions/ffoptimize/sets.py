@@ -106,9 +106,9 @@ assert re.findall(r"(?m)^ +([123]) +1 +\d+ +[-0-9.]+E", sia)[:7] == ["3"] * 7
 # A common origin therefore changes the relative weights across sets.
 both = energy + "sets first second\n"
 output, summary, sia = run(both + "summary on\n" + both + "wmode uniform\n" +
-                           both + "wmode boltzmann\ntemperature 1000\nwreference selected_min\n" +
+                           both + "wmode boltzmann\nwtemperature 1000\nwreference selected_min\n" +
                            both + "wmode boltzmann\nwreference set_min\n" +
-                           both + "maxene 3\nwreference target\nsia on\nsia_matrix on\n",
+                           both + "wmaxene 3\nwreference target\nsia on\nsia_matrix on\n",
                            weights=(1, 2, 6))
 _, auto, uniform, boltzmann, per_set, cutoff = values(output)
 assert math.isclose(auto, math.sqrt(39), rel_tol=1e-5)
@@ -118,8 +118,8 @@ assert math.isclose(boltzmann, math.sqrt((9 + 49 * ratio) / (1 + ratio)), rel_to
 assert "Sensitivity matrix rows = 1," in sia
 assert re.search(r"Final RMSE .*?= +6\.245 ", summary)
 assert values(run(both + "wmode uniform", weights=(1, 0, 4))[0])[1] == 7
-assert values(run(both + "wreference selected_min\nmaxene 0")[0])[1] == 3
-assert values(run(both + "wreference target\nmaxene 2")[0])[1] == 0
+assert values(run(both + "wreference selected_min\nwmaxene 0")[0])[1] == 3
+assert values(run(both + "wreference target\nwmaxene 2")[0])[1] == 0
 
 # Scaling every point weight must leave both the objective and summary unchanged.
 for penalty, optimize in (("zgrad", False), ("rmsd", True)):
@@ -136,5 +136,5 @@ for penalty, optimize in (("zgrad", False), ("rmsd", True)):
 for option, message in (("mode other", "Unknown value for mode"),
                         ("wmode other", "Unknown value for wmode"),
                         ("wreference other", "Unknown value for wreference"),
-                        ("temperature 0", "temperature must be positive")):
+                        ("wtemperature 0", "wtemperature must be positive")):
     run(energy + option, failure=message)

@@ -65,9 +65,10 @@ point weights. Zero weights are excluded. Centered alignment also excludes
 failed optimizations, even when marked optimized. Explicit alignment retains
 the existing check that excludes failures marked unoptimized.
 .B wreference
-determines the origin for weighting and maxene independently of alignment.
-For origin-independent weighting, use wreference set_min and maxene relative
-to that minimum. minfilter and maxfilter still compare stored target energies
+determines the origin for weighting and wmaxene independently of alignment.
+For origin-independent weighting, use wreference set_min and wmaxene relative
+to that minimum. For wmode boltzmann, wtemperature sets the positive
+temperature in kelvin (default 300). minfilter and maxfilter still compare stored target energies
 with minvalue and maxvalue. Adding a constant to either surface leaves
 centered residuals unchanged only when eligibility and weights stay fixed.
 .PP

@@ -49,32 +49,5 @@ character(MAX_PATH) function ffdev_errors_utils_scale_to_string(iscale)
 end function ffdev_errors_utils_scale_to_string
 
 ! ==============================================================================
-! function ffdev_errors_utils_scale_from_string
-! ==============================================================================
-
-integer function ffdev_errors_utils_scale_from_string(string)
-
-    use ffdev_utils
-    use ffdev_errors_dat
-
-    implicit none
-    character(*)   :: string
-    ! --------------------------------------------------------------------------
-
-    select case(trim(string))
-        case('abs')
-            ffdev_errors_utils_scale_from_string = EE_ABS
-        case('rel')
-            ffdev_errors_utils_scale_from_string = EE_REL
-        case('log')
-            ffdev_errors_utils_scale_from_string = EE_LOG
-        case default
-            call ffdev_utils_exit(DEV_ERR,1,'Not implemented "' // trim(string) // &
-                                            '" in ffdev_errors_utils_scale_from_string!')
-    end select
-
-end function ffdev_errors_utils_scale_from_string
-
-! ------------------------------------------------------------------------------
 
 end module ffdev_errors_utils

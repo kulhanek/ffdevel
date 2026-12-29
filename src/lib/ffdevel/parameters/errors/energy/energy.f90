@@ -26,7 +26,9 @@ use ffdev_errors_dat
 
 private :: energy_observation, energy_sia, collect_energy_set, evaluate_energy, absolute_residual
 
-character(*),parameter,private :: REF_EXPLICIT = 'explicit', REF_CENTERED = 'centered'
+integer,parameter,private          :: REF_EXPLICIT = 0
+integer,parameter,private          :: REF_CENTERED = 1
+character(len=8),parameter,private :: REF_NAMES(0:1) = ['explicit', 'centered']
 
 type, private :: ENERGY_SET
     logical                  :: selected
@@ -39,7 +41,7 @@ end type ENERGY_SET
 
 type, extends(ErrorFceType) :: TypeEFTEnergy
 
-    character(8)    :: ReferenceMode
+    integer         :: ReferenceMode
     integer         :: EnergyErrorMode
     logical         :: EnableMaxFilter
     real(DEVDP)     :: MaxTargetEnergy
@@ -48,12 +50,12 @@ type, extends(ErrorFceType) :: TypeEFTEnergy
 
     contains
         ! executive methods
-        procedure   :: init_errfce              => ffdev_err_energy_init
-        procedure   :: load_errfce              => ffdev_err_energy_ctrl
-        procedure   :: set_title_errfce         => ffdev_err_energy_set_title
-        procedure   :: setup_domains_errfce     => ffdev_err_energy_setup_domains_errfce
-        procedure   :: calc_errfce              => ffdev_err_energy_error
-        procedure   :: print_individual_summary_errfce => ffdev_err_energy_summary
+        procedure   :: init_errfce                      => ffdev_err_energy_init
+        procedure   :: load_errfce                      => ffdev_err_energy_ctrl
+        procedure   :: set_title_errfce                 => ffdev_err_energy_set_title
+        procedure   :: setup_domains_errfce             => ffdev_err_energy_setup_domains_errfce
+        procedure   :: calc_errfce                      => ffdev_err_energy_error
+        procedure   :: print_individual_summary_errfce  => ffdev_err_energy_summary
         procedure   :: print_sia_summary_errfce         => energy_sia
 end type TypeEFTEnergy
 
@@ -88,76 +90,29 @@ end subroutine ffdev_err_energy_init
 
 subroutine ffdev_err_energy_ctrl(err_item,fin)
 
-    use ffdev_errors_dat
+    use ffdev_control_utils
     use ffdev_utils
-    use ffdev_errors_utils
     use prmfile
 
     implicit none
-    class(TypeEFTEnergy)        :: err_item
-    type(PRMFILE_TYPE)          :: fin
-    ! --------------------------------------------
-    character(PRMFILE_MAX_PATH) :: string
+    class(TypeEFTEnergy) :: err_item
+    type(PRMFILE_TYPE)   :: fin
     ! --------------------------------------------------------------------------
 
     call err_item%ErrorFceType%load_errfce(fin)
 
-    if( prmfile_get_string_by_key(fin,'scale', string)) then
-        err_item%EnergyErrorMode = ffdev_errors_utils_scale_from_string(string)
-        write(DEV_OUT,140) ffdev_errors_utils_scale_to_string(err_item%EnergyErrorMode)
-    else
-        write(DEV_OUT,145) ffdev_errors_utils_scale_to_string(err_item%EnergyErrorMode)
-    end if
-
-    if( prmfile_get_string_by_key(fin,'reference',string) ) then
-        select case(trim(string))
-            case(REF_EXPLICIT,REF_CENTERED)
-                err_item%ReferenceMode = trim(string)
-            case default
-                call ffdev_utils_exit(DEV_ERR,1,'Unknown energy reference "'//trim(string)//'". Use explicit or centered.')
-        end select
-        write(DEV_OUT,130) err_item%ReferenceMode
-    else
-        write(DEV_OUT,135) err_item%ReferenceMode
-    end if
+    ! Centering is defined only for absolute energy differences.
+    call ffdev_ctrl_read_keyitem(fin,'Error scale (scale)',EE_NAMES,err_item%EnergyErrorMode)
+    call ffdev_ctrl_read_keyitem(fin,'Energy reference (reference)',REF_NAMES,err_item%ReferenceMode)
     if( err_item%ReferenceMode == REF_CENTERED .and. err_item%EnergyErrorMode /= EE_ABS ) then
         call ffdev_utils_exit(DEV_ERR,1,'Energy reference centered requires scale abs.')
     end if
 
-    if( prmfile_get_logical_by_key(fin,'maxfilter', err_item%EnableMaxFilter)) then
-        write(DEV_OUT,150) prmfile_onoff(err_item%EnableMaxFilter)
-    else
-        write(DEV_OUT,155) prmfile_onoff(err_item%EnableMaxFilter)
-    end if
-    if( prmfile_get_real8_by_key(fin,'maxvalue', err_item%MaxTargetEnergy)) then
-        write(DEV_OUT,160) err_item%MaxTargetEnergy
-    else
-        write(DEV_OUT,165) err_item%MaxTargetEnergy
-    end if
-
-    if( prmfile_get_logical_by_key(fin,'minfilter', err_item%EnableMinFilter)) then
-        write(DEV_OUT,170) prmfile_onoff(err_item%EnableMinFilter)
-    else
-        write(DEV_OUT,175) prmfile_onoff(err_item%EnableMinFilter)
-    end if
-    if( prmfile_get_real8_by_key(fin,'minvalue', err_item%MinTargetEnergy)) then
-        write(DEV_OUT,180) err_item%MinTargetEnergy
-    else
-        write(DEV_OUT,185) err_item%MinTargetEnergy
-    end if
-
-130  format ('Energy reference (reference)           = ',a24)
-135  format ('Energy reference (reference)           = ',a24,'      (default)')
-140  format ('Error scale (scale)                    = ',a24)
-145  format ('Error scale (scale)                    = ',a24,'      (default)')
-150  format ('Enable max energy filter (maxfilter)   = ',a12)
-155  format ('Enable max energy filter (maxfilter)   = ',a12,'                  (default)')
-160  format ('Max target rnergy (maxvalue)           = ',f21.8)
-165  format ('Max target rnergy (maxvalue)           = ',f21.8,'         (default)')
-170  format ('Enable min energy filter (minfilter)   = ',a12)
-175  format ('Enable min energy filter (minfilter)   = ',a12,'                  (default)')
-180  format ('Min target rnergy (maxvalue)           = ',f21.8)
-185  format ('Min target rnergy (maxvalue)           = ',f21.8,'         (default)')
+    ! Read independent upper and lower target energy limits in kcal/mol.
+    call ffdev_ctrl_read_logical(fin,'Enable max energy filter (maxfilter)',err_item%EnableMaxFilter)
+    call ffdev_ctrl_read_real8(fin,'Max target energy (maxvalue)',err_item%MaxTargetEnergy,'F21.8')
+    call ffdev_ctrl_read_logical(fin,'Enable min energy filter (minfilter)',err_item%EnableMinFilter)
+    call ffdev_ctrl_read_real8(fin,'Min target energy (minvalue)',err_item%MinTargetEnergy,'F21.8')
 
 end subroutine ffdev_err_energy_ctrl
 
@@ -299,7 +254,7 @@ real(DEVDP) function evaluate_energy(item,report)
     ! --------------------------------------------------------------------------
 
     if( report ) then
-        write(DEV_OUT,'(/,a,a)') '# Energy reference mode: ',item%ReferenceMode
+        write(DEV_OUT,'(/,a,a)') '# Energy reference mode: ',REF_NAMES(item%ReferenceMode)
         write(DEV_OUT,'(a,a)') '# Per-set energy errors, scale: ',trim(ffdev_errors_utils_scale_to_string(item%EnergyErrorMode))
         write(DEV_OUT,'(a)') '# OFFSET relative to stored energies (kcal/mol), RMSE in kcal/mol for abs, dimensionless otherwise'
         if( item%ReferenceMode == REF_CENTERED ) then
@@ -509,11 +464,14 @@ end subroutine ffdev_err_energy_summary
 ! function energy_observation
 ! Return whether geo has a usable target within item filters and scale domain.
 !===============================================================================
+
 logical function energy_observation(item,geo)
+
     use ffdev_geometry_dat, only: GEOMETRY
+
     implicit none
     class(TypeEFTEnergy),intent(in) :: item
-    type(GEOMETRY),intent(in)      :: geo
+    type(GEOMETRY),intent(in)       :: geo
     ! --------------------------------------------------------------------------
 
     energy_observation = .false.
@@ -541,10 +499,12 @@ end function energy_observation
 ! ==============================================================================
 
 subroutine energy_sia(err_item)
+    
     use ffdev_targetset_dat, only: sets,nsets
     use ffdev_sia_dat, only: SIA_TYPE
     use ffdev_sia_core, only: ffdev_sia_init, ffdev_sia_report, ffdev_sia_energy_row, ffdev_sia_add_block
     use ffdev_errors_utils, only: ffdev_errors_utils_scale_to_string
+
     implicit none
     class(TypeEFTEnergy)    :: err_item
     ! -------------------------------------------
@@ -621,5 +581,7 @@ subroutine energy_sia(err_item)
     end do observations
     call ffdev_sia_report(sia,trim(title),totw,err_item%PrintSIAMatrix,err_item%SIAInfo)
 end subroutine energy_sia
+
+! ------------------------------------------------------------------------------
 
 end module ffdev_err_energy

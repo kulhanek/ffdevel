@@ -24,9 +24,11 @@ use ffdev_variables
 
 ! ------------------------------------------------------------------------------
 
-integer,parameter       :: EE_ABS       = 1 ! absolute
-integer,parameter       :: EE_REL       = 2 ! relative
-integer,parameter       :: EE_LOG       = 3 ! log
+integer,parameter       :: EE_ABS       = 0 ! absolute
+integer,parameter       :: EE_REL       = 1 ! relative
+integer,parameter       :: EE_LOG       = 2 ! log
+
+character(len=3),parameter :: EE_NAMES(0:2) = ['abs', 'rel', 'log']
 
 ! ------------------------------------------------------------------------------
 
@@ -81,10 +83,10 @@ type ErrorFceType
     real(DEVDP)                 :: SummaryWeight    ! current printed point
 
     ! per point weighting
-    real(DEVDP)                 :: Temperature      ! Boltzmann temperature in K
+    real(DEVDP)                 :: WTemperature     ! Boltzmann temperature in K
     integer                     :: WReference       ! set_min, selected_min, target
     integer                     :: WMode            ! auto, uniform, boltzmann
-    real(DEVDP)                 :: MaxEne           ! cutoff in kcal/mol, negative disables filtering
+    real(DEVDP)                 :: WMaxEne          ! cutoff in kcal/mol, negative disables filtering
 
     type(PointWeightsType),allocatable :: PointWeights(:)
 
@@ -158,10 +160,10 @@ subroutine init_errfce(err_item)
     if( allocated(err_item%SetMask) ) deallocate(err_item%SetMask)
     if( allocated(err_item%PointWeights) ) deallocate(err_item%PointWeights)
 
-    err_item%Temperature    = 300.0d0
+    err_item%WTemperature   = 300.0d0
     err_item%WReference     = WR_SET_MIN
     err_item%WMode          = WM_AUTO
-    err_item%MaxEne         = -1.0d0
+    err_item%WMaxEne        = -1.0d0
     err_item%Title          = ''
 
     err_item%Enabled        = .false.
@@ -230,13 +232,13 @@ subroutine prepare_point_weights(err_item)
             if( w < 0.0d0 ) call ffdev_utils_exit(DEV_ERR,1,'Negative point weight!')
             if( w == 0.0d0 ) cycle
             if( err_item%WMode == WM_UNIFORM ) w = 1.0d0
-            if( err_item%MaxEne >= 0.0d0 .or. err_item%WMode == WM_BOLTZMANN ) then
+            if( err_item%WMaxEne >= 0.0d0 .or. err_item%WMode == WM_BOLTZMANN ) then
                 if( .not. sets(i)%geo(j)%trg_ene_loaded ) cycle
                 energy = sets(i)%geo(j)%trg_energy - origin
                 if( sets(i)%isref .and. err_item%WReference /= WR_TARGET ) energy = 0.0d0
-                if( err_item%MaxEne >= 0.0d0 .and. energy > err_item%MaxEne ) cycle
+                if( err_item%WMaxEne >= 0.0d0 .and. energy > err_item%WMaxEne ) cycle
                 if( err_item%WMode == WM_BOLTZMANN ) then
-                    exponent = -energy/(DEV_Rgas*err_item%Temperature)
+                    exponent = -energy/(DEV_Rgas*err_item%WTemperature)
                     if( exponent > log(huge(w))-max(0.0d0,log(w)) ) then
                         call ffdev_utils_exit(DEV_ERR,1,'Boltzmann weight overflow. Check wreference.')
                     end if
@@ -376,8 +378,8 @@ subroutine load_errfce(err_item,fin)
     ! Read point weighting options for the selected target sets.
     call ffdev_ctrl_read_keyitem(fin,'Point weights (wmode)',WM_NAMES,err_item%WMode)
     call ffdev_ctrl_read_keyitem(fin,'Energy origin (wreference)',WR_NAMES,err_item%WReference)
-    call ffdev_ctrl_read_positive_real8(fin,'Temperature (temperature)',err_item%Temperature,fmt='F21.8')
-    call ffdev_ctrl_read_real8(fin,'Maximum energy (maxene)',err_item%MaxEne,'F21.8')
+    call ffdev_ctrl_read_positive_real8(fin,'Temperature (wtemperature)',err_item%WTemperature,fmt='F21.8')
+    call ffdev_ctrl_read_real8(fin,'Maximum energy (wmaxene)',err_item%WMaxEne,'F21.8')
     call prepare_point_weights(err_item)
 
 end subroutine load_errfce
