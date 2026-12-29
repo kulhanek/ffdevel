@@ -65,31 +65,31 @@ private :: prepare_point_weights
 ! base class for error function ------------------------------------------------
 type ErrorFceType
     ! setup
-    logical                     :: Enabled      ! enable the error as the part of the optimized objective function
-    logical                     :: PrintSummary ! print error summary
-    logical                     :: SIA          ! Sensitivity and Identifiability Analysis
-    logical                     :: PrintSIAMatrix = .false.  ! print sensitivity matrix rows
-    logical                     :: OnlyFFOpt    ! consider items that are related to optimized parameters
-    real(DEVDP)                 :: ScaleFac     ! scale factor
-    real(DEVDP)                 :: Weight       ! weight of error function
-    logical,allocatable         :: SetMask(:)   ! global target set indices, unallocated selects all
+    logical                     :: Enabled          ! enable the error as the part of the optimized objective function
+    logical                     :: PrintSummary     ! print error summary
+    logical                     :: SIA              ! Sensitivity and Identifiability Analysis
+    logical                     :: PrintSIAMatrix   ! print sensitivity matrix rows
+    logical                     :: OnlyFFOpt        ! consider items that are related to optimized parameters
+    real(DEVDP)                 :: ScaleFac         ! scale factor
+    real(DEVDP)                 :: Weight           ! weight of error function
+    logical,allocatable         :: SetMask(:)       ! global target set indices, unallocated selects all
 
     ! calculated
-    type(SIA_BLOCK)             :: SIAInfo      ! compact sensitivity rows for the current summary
-    character(MAX_TITLE)        :: Title        ! short description
+    type(SIA_BLOCK)             :: SIAInfo          ! compact sensitivity rows for the current summary
+    character(MAX_TITLE)        :: Title            ! short description
 
-    real(DEVDP)                 :: SummaryWeight = 0.0d0  ! current printed point
+    real(DEVDP)                 :: SummaryWeight    ! current printed point
 
     ! per point weighting
-    real(DEVDP)                 :: Temperature  ! Boltzmann temperature in K
-    integer                     :: WReference   ! set_min, selected_min, target
-    integer                     :: WMode        ! auto, uniform, boltzmann
-    real(DEVDP)                 :: MaxEne       ! cutoff in kcal/mol, negative disables filtering
+    real(DEVDP)                 :: Temperature      ! Boltzmann temperature in K
+    integer                     :: WReference       ! set_min, selected_min, target
+    integer                     :: WMode            ! auto, uniform, boltzmann
+    real(DEVDP)                 :: MaxEne           ! cutoff in kcal/mol, negative disables filtering
+
     type(PointWeightsType),allocatable :: PointWeights(:)
 
     ! values
     integer                     :: ErrorMode    ! w * e^2 / s^2 | w * e / s
-    real(DEVDP)                 :: ScaleFacUsed
     real(DEVDP)                 :: RepValue     ! point-weighted error before penalty scaling and weighting
 
     contains
@@ -114,6 +114,7 @@ end type ErrorFceType
 type,extends(ErrorFceType) :: RegularizationType
     integer :: Realm
     integer :: Order
+    integer :: TermCount = 0    ! number of parameters in the current penalty mean
 end type RegularizationType
 
 type ErrorFcePointer
@@ -156,6 +157,7 @@ subroutine init_errfce(err_item)
 
     if( allocated(err_item%SetMask) ) deallocate(err_item%SetMask)
     if( allocated(err_item%PointWeights) ) deallocate(err_item%PointWeights)
+
     err_item%Temperature    = 300.0d0
     err_item%WReference     = WR_SET_MIN
     err_item%WMode          = WM_AUTO
@@ -170,8 +172,9 @@ subroutine init_errfce(err_item)
     err_item%ScaleFac       = 1.0d0
     err_item%Weight         = 1.0d0
 
+    err_item%SummaryWeight  = 0.0d0
+
     err_item%ErrorMode      = EM_WEIS
-    err_item%ScaleFacUsed   = 0.0d0
     err_item%RepValue       = 0.0d0
 
 end subroutine init_errfce
@@ -318,6 +321,12 @@ subroutine load_errfce(err_item,fin)
     call ffdev_ctrl_read_logical(fin,'Print sensitivity matrix (sia_matrix)',err_item%PrintSIAMatrix)
     call ffdev_ctrl_read_real8(fin,'Scale factor (scale_fac)',err_item%ScaleFac,'F21.8')
     call ffdev_ctrl_read_real8(fin,'Error weight (weight)',err_item%Weight,'F21.8')
+    if( .not. (err_item%ScaleFac .gt. 0.0d0) ) then
+        call ffdev_utils_exit(DEV_ERR,1,'scale_fac must be positive!')
+    end if
+    if( .not. (err_item%Weight .gt. 0.0d0) ) then
+        call ffdev_utils_exit(DEV_ERR,1,'weight must be positive!')
+    end if
     call ffdev_ctrl_read_keyitem(fin,'Error mode (mode)',EM_NAMES,err_item%ErrorMode)
     call ffdev_ctrl_read_logical(fin,'Only FFopt related (onlyffopt)',err_item%OnlyFFOpt)
 

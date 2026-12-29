@@ -109,13 +109,12 @@ subroutine ffdev_errors_error_only(errfcetot,opt_only)
 
             ! Summary-only penalties never contribute to the objective.
             if( .not. err%Enabled ) cycle
-            if( err%ScaleFacUsed == 0.0d0 ) err%ScaleFacUsed = err%ScaleFac
-            if( err%ScaleFacUsed == 0.0d0 ) cycle
+            if( err%ScaleFac .le. 0.0d0 ) cycle
             select case(err%ErrorMode)
                 case(EM_WE2IS2)
-                    errfcetot = errfcetot + err%Weight * err%RepValue**2 / err%ScaleFacUsed**2
+                    errfcetot = errfcetot + err%Weight * err%RepValue**2 / err%ScaleFac**2
                 case(EM_WEIS)
-                    errfcetot = errfcetot + err%Weight * err%RepValue / err%ScaleFacUsed
+                    errfcetot = errfcetot + err%Weight * err%RepValue / err%ScaleFac
             end select
         end associate
     end do
@@ -178,15 +177,10 @@ subroutine ffdev_errors_ffopt_header_scale_fac()
     ! --------------------------------------------------------------------------
 
     do i=1,NumOfErrorFces
-        if( ErrorFceList(i)%ErrFce%ScaleFac .eq. 0.0d0 ) then
-            write(DEV_OUT,15,ADVANCE='NO') '-auto-'
-        else
-            write(DEV_OUT,10,ADVANCE='NO') ErrorFceList(i)%ErrFce%ScaleFac
-        end if
+        write(DEV_OUT,10,ADVANCE='NO') ErrorFceList(i)%ErrFce%ScaleFac
     end do
 
 10 format(1X,E12.5)
-15 format(1X,A12)
 
 end subroutine ffdev_errors_ffopt_header_scale_fac
 
@@ -256,18 +250,28 @@ subroutine ffdev_errors_ffopt_results()
 end subroutine ffdev_errors_ffopt_results
 
 ! ==============================================================================
+! ==============================================================================
+! subroutine ffdev_errors_sia_regularization
+!
 ! Report the effect of regularization along the data's right singular vectors.
 ! For a displacement t*v (t positive), separate the nonsmooth |t| coefficient
 ! at zero from the smooth quadratic coefficient (half directional curvature).
+! ids - parameter indices in sensitivity matrix column order
+! fit - combined data spectrum and right singular vectors
+! ==============================================================================
+
 subroutine ffdev_errors_sia_regularization(ids,fit)
     use ffdev_parameters_dat, only: params,nparams
     use ffdev_sia_dat, only: SIA_SPECTRUM
     implicit none
     integer,intent(in) :: ids(:)
     type(SIA_SPECTRUM),intent(in) :: fit
-    real(DEVDP) :: slope(size(ids)),kink(size(ids)),quad(size(ids)),scale,coef,v
+    ! -------------------------------------------
+    real(DEVDP) :: kink(size(ids)),quad(size(ids)),coef
     integer :: i,j,k,root,col(nparams),zeros
+    ! --------------------------------------------------------------------------
 
+    ! Tied parameters move with their independent root.
     col = 0
     do j=1,size(ids)
         col(ids(j)) = j
@@ -285,38 +289,28 @@ subroutine ffdev_errors_sia_regularization(ids,fit)
         select type(reg => ErrorFceList(k)%ErrFce)
         class is(RegularizationType)
             if( .not. reg%Enabled .or. reg%Weight <= 0.0d0 ) cycle
-            scale = reg%ScaleFacUsed
-            if( scale <= 0.0d0 ) cycle
-            slope = 0.0d0
             kink = 0.0d0
             quad = 0.0d0
             zeros = 0
+            if( reg%TermCount == 0 ) cycle
             do i=1,nparams
                 if( params(i)%realm /= reg%Realm .or. col(i) == 0 ) cycle
-                if( reg%OnlyFFOpt .and. .not. params(i)%enabled ) cycle
-                v = params(i)%value
+
+                ! Symmetric steps cancel linear terms away from the L1 cusp.
                 associate(direction => fit%vt(:,col(i)))
                     if( reg%Order == 2 ) then
-                        slope = slope+2*v*direction
-                        quad = quad+direction**2
-                    else if( v == 0.0d0 ) then
-                        zeros = zeros+1
-                        kink = kink+abs(direction)
-                    else
-                        slope = slope+sign(1.0d0,v)*direction
+                        quad = quad + direction**2
+                    else if( params(i)%value == 0.0d0 ) then
+                        zeros = zeros + 1
+                        kink = kink + abs(direction)
                     end if
                 end associate
             end do
-            ! Average the +t and -t objective changes to remove odd terms.
-            if( reg%ErrorMode == EM_WE2IS2 ) then
-                coef = reg%Weight/scale**2
-                quad = coef*(2*reg%RepValue*quad+slope**2+kink**2)
-                kink = coef*2*reg%RepValue*kink
-            else
-                coef = reg%Weight/scale
-                quad = coef*quad
-                kink = coef*kink
-            end if
+
+            ! Apply the same weighted mean as the regularization objective.
+            coef = reg%Weight / reg%ScaleFac / real(reg%TermCount,DEVDP)
+            quad = coef * quad
+            kink = coef * kink
             write(DEV_OUT,'(/,2a)') '# Separate regularization effect along combined data modes: ',trim(reg%Title)
             if( reg%Order == 1 ) write(DEV_OUT,'(a,i0)') '# Active or tied L1 terms at zero = ',zeros
             write(DEV_OUT,'(a)') '# Mode     Data sigma^2     Reg |step|       Reg step^2  (symmetric local change)'
@@ -366,8 +360,7 @@ subroutine ffdev_errors_sia_summary()
             call move_alloc(err%SIAInfo%rows,blocks(nb+1)%rows)
             call move_alloc(err%SIAInfo%ids,blocks(nb+1)%ids)
             if( .not. err%Enabled .or. err%Weight == 0.0d0 ) cycle
-            scale = err%ScaleFacUsed
-            if( scale == 0.0d0 ) scale = err%ScaleFac
+            scale = err%ScaleFac
             if( scale <= 0.0d0 .or. err%Weight < 0.0d0 ) then
                 write(DEV_OUT,'(2a)') '# Combined SIA skips nonpositive scale or negative weight for ',trim(err%SIAInfo%name)
                 cycle

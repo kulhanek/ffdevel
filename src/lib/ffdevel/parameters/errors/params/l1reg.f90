@@ -50,8 +50,7 @@ subroutine ffdev_err_l1reg_init(err_item)
     call err_item%RegularizationType%init_errfce()
 
     err_item%Order          = 1
-    err_item%Realm          = REALM_DIH_C
-    err_item%ScaleFac       = 0.0d0 ! auto
+    err_item%Realm          = REALM_DIH_V
 
 end subroutine ffdev_err_l1reg_init
 
@@ -74,6 +73,9 @@ subroutine ffdev_err_l1reg_ctrl(err_item,fin)
     ! --------------------------------------------------------------------------
 
     call err_item%RegularizationType%load_errfce(fin)
+    if( err_item%ErrorMode .ne. EM_WEIS ) then
+        call ffdev_utils_exit(DEV_ERR,1,'Only mode weis is supported for l1reg!')
+    end if
 
     realm = ffdev_parameters_get_realm_name(err_item%Realm)
 
@@ -125,9 +127,10 @@ subroutine ffdev_err_l1reg_error(err_item)
     class(TypeEFTL1Reg) :: err_item
     ! --------------------------------------------
     integer             :: i, pc
+    real(DEVDP)         :: res
     ! --------------------------------------------------------------------------
 
-    err_item%RepValue = 0.0d0
+    res = 0.0d0
 
     pc = 0
     do i=1,nparams
@@ -136,18 +139,18 @@ subroutine ffdev_err_l1reg_error(err_item)
 
         ! check if it is activated
         if( err_item%OnlyFFOpt ) then
-            if( .not. params(i)%enabled ) cycle
+            if( .not. ffdev_parameters_is_parameter_enabled(i) ) cycle
         end if
 
         ! calculate error
-        err_item%RepValue = err_item%RepValue + abs(params(i)%value)
+        res = res + abs(params(i)%value)
         pc = pc + 1
     end do
 
-    err_item%ScaleFacUsed = err_item%ScaleFac
-    if( err_item%ScaleFacUsed .eq. 0 ) then
-        err_item%ScaleFacUsed = pc * max( abs(ffdev_params_get_lower_bound(err_item%Realm)), &
-                                          abs(ffdev_params_get_upper_bound(err_item%Realm)) )**2
+    err_item%TermCount = pc
+    err_item%RepValue = 0.0d0
+    if( pc .gt. 0 ) then
+        err_item%RepValue = res / real(pc,DEVDP)
     end if
 
 end subroutine ffdev_err_l1reg_error

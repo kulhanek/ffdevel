@@ -79,6 +79,22 @@ run(energy + "sets first", ("first", "first"), failure="Ambiguous target set nam
 for penalty in ("l1reg", "l2reg"):
     run(f"[{penalty}]\nsets first", failure="not supported for regularization")
 
+    run(f"[{penalty}]\nmode we2is2", failure="Only mode weis")
+    run(f"[{penalty}]\nenabled on\nmode weis\nrealm bond_k")
+
+for key in ("scale_fac", "weight"):
+    for invalid in (-1, 0):
+        run(energy + f"{key} {invalid}", failure=f"{key} must be positive")
+
+# Each unit mode spans the five independent bond constants. The mean L2
+# penalty contributes weight / (scale_fac * 5) in every direction.
+_, _, sia = run((energy + "sia on\n") * 2 +
+                "[l2reg]\nenabled on\nrealm bond_k\nweight 2\nscale_fac 4")
+rows = sia.split("Reg step^2  (symmetric local change)")[-1].splitlines()[1:6]
+assert len(rows) == 5
+for row in rows:
+    assert list(map(float, row.split()[2:])) == [0, 0.1]
+
 # The shared point summary and geometry SIA must retain the global set index.
 _, summary, sia = run("[bonds]\nenabled on\nsets second\nsummary on\nsia on\nsia_matrix on",
                       optimize=True)
