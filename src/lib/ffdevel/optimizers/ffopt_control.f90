@@ -441,8 +441,6 @@ subroutine read_nlopt_method(fin)
         end select
     end if
 
-    ! Preserve the original stopping criteria for other algorithms.
-    if( NLOpt_Method .ne. NLOPT_LN_COBYLA ) NLOpt_XTolRel = 0.0d0
     if( prmfile_get_real8_by_key(fin,'xtol_rel',NLOpt_XTolRel) ) then
         ! Avoid comparing NaN with zero when floating-point traps are enabled.
         if( .not. ieee_is_finite(NLOpt_XTolRel) ) then
