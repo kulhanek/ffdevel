@@ -19,6 +19,71 @@ Other NLopt algorithms leave this tolerance disabled unless specified.
 The objective change tolerance
 .B minerrorchange
 in [minimize] remains independent.
+.SH ENERGY PENALTY
+In {FFERROR}, each [energy] section selects its own energy reference.
+For example, to fit the shape of an intramolecular conformational surface
+whose energy origin is arbitrary, use
+.PP
+.nf
+[energy]
+enabled     on
+summary     on
+scale       abs
+reference   centered
+mode        weis
+weight      1.0
+scale_fac   1.0
+.fi
+.PP
+.B reference explicit
+(the default) requires at least one reference system for each contributing
+set. Use this for interaction energies and other physical reference states.
+Stored energies already include reference subtraction. With d = MM minus QM,
+the residual is d for abs, d/QM for rel (positive QM), and
+ln(MM) minus ln(QM) for log (both energies positive).
+.PP
+.B reference centered
+requires scale abs and works with or without reference systems.
+For each selected non-reference set s, use the effective point weights w
+and stored energies to calculate
+.PP
+.nf
+W_s = sum(w)
+c_s = sum(w d) / W_s
+r   = d - c_s
+.fi
+.PP
+The weighted least-squares offset is recalculated at each evaluation,
+including after geometry optimization. It is subtracted from the MM total
+for this penalty only. It is neither fitted as a parameter nor saved.
+Separate sets of the same molecule have independent offsets. To retain
+relative energies between sets, use a common explicit reference or put
+the conformations into one set.
+.PP
+Both modes respect sets, loaded targets, energy filters and effective
+point weights. Zero weights are excluded. Centered alignment also excludes
+failed optimizations, even when marked optimized. Explicit alignment retains
+the existing check that excludes failures marked unoptimized.
+.B wreference
+determines the origin for weighting and maxene independently of alignment.
+For origin-independent weighting, use wreference set_min and maxene relative
+to that minimum. minfilter and maxfilter still compare stored target energies
+with minvalue and maxvalue. Adding a constant to either surface leaves
+centered residuals unchanged only when eligibility and weights stay fixed.
+.PP
+The summary lists global set numbers and names, positive-weight point counts,
+weight sums, offsets relative to stored origins (kcal/mol), and unscaled
+RMSE (kcal/mol for abs, dimensionless for rel and log). Explicit offsets
+are zero. Empty sets have no offset or RMSE. The ALL row pools observations
+across sets using R = sqrt(sum(w r^2) / sum(w)), with zero for no observations.
+The contribution is weight times R/scale_fac for weis or weight times
+(R/scale_fac)^2 for we2is2.
+.PP
+For centered SIA, each MM derivative g contributes
+sqrt(w / sum_all(w)) times (g - sum_set(w g)/W_s).
+A singleton retains its normalization weight with zero residual and zero
+sensitivity. Removing uniform sensitivities can expose parameter degeneracy
+and need not improve variance inflation factors or the condition number.
 .SH INTERNAL HESSIAN SUMMARY
 In the {FFERROR} group, each [ihess] section controls one realm.
 For example, to inspect the curvature of fitted angles, use
