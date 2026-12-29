@@ -78,6 +78,8 @@ type ErrorFceType
     type(SIA_BLOCK)             :: SIAInfo      ! compact sensitivity rows for the current summary
     character(MAX_TITLE)        :: Title        ! short description
 
+    real(DEVDP)                 :: SummaryWeight = 0.0d0  ! current printed point
+
     ! per point weighting
     real(DEVDP)                 :: Temperature  ! Boltzmann temperature in K
     integer                     :: WReference   ! set_min, selected_min, target
@@ -103,6 +105,7 @@ type ErrorFceType
         procedure               :: print_individual_summary_errfce
         procedure               :: print_set_summary_errfce
         procedure               :: print_pts_summary_errfce
+        procedure               :: finish_pts_summary
         procedure               :: print_sia_summary_errfce
 end type ErrorFceType
 
@@ -494,6 +497,21 @@ subroutine print_pts_summary_errfce(err_item,top,geo,printsum)
     ignored_arg__ = printsum .eqv. printsum
 
 end subroutine print_pts_summary_errfce
+
+! ==============================================================================
+! finish_pts_summary lets err_item report and reset any accumulated point
+! statistics after a complete summary pass. Most items have no such totals.
+! ==============================================================================
+
+subroutine finish_pts_summary(err_item)
+
+    implicit none
+    class(ErrorFceType),intent(inout) :: err_item
+    ! --------------------------------------------------------------------------
+
+    err_item%SummaryWeight = 0.0d0
+
+end subroutine finish_pts_summary
 
 !===============================================================================
 ! Subroutine:  print_sia_summary_errfce

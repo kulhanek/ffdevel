@@ -31,6 +31,7 @@ SET(FFDEVEL_SRC
         forcefield/hessian.f90
         forcefield/hessian_utils.f90
         forcefield/jacobian.f90
+        forcefield/ihess_diagnostic.f90
 
         forcefield/nbmodes/LJ.f90
         forcefield/nbmodes/topology_lj.f90

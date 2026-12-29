@@ -118,12 +118,13 @@ subroutine ffdev_jacobian_calc_all(top,crd,jac)
 end subroutine ffdev_jacobian_calc_all
 
 ! ==============================================================================
-! subroutine ffdev_jacobian_inverse(jac,ijac,rcond)
+! subroutine ffdev_jacobian_inverse(jac,ijac,rcond,numerical_rank)
 ! Compute the pseudoinverse ijac of the Cartesian derivative matrix jac.
 ! Optional rcond sets a relative lower cutoff for retained singular values.
+! Optional numerical_rank returns the number of retained singular values.
 ! ==============================================================================
 
-subroutine ffdev_jacobian_inverse(jac, ijac, rcond)
+subroutine ffdev_jacobian_inverse(jac, ijac, rcond, numerical_rank)
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
 
@@ -135,6 +136,7 @@ subroutine ffdev_jacobian_inverse(jac, ijac, rcond)
     real(DEVDP),intent(in)      :: jac(:,:)
     real(DEVDP),intent(out)     :: ijac(:,:)
     real(DEVDP),optional,intent(in) :: rcond
+    integer,optional,intent(out)    :: numerical_rank
 
     integer                     :: i, m, n, k, alloc_stat, info, lwork
     real(DEVDP), allocatable    :: a(:,:), u(:,:), vt(:,:), sig(:)
@@ -150,6 +152,7 @@ subroutine ffdev_jacobian_inverse(jac, ijac, rcond)
        call ffdev_utils_exit(DEV_ERR,1,'ijac has incorrect dimensions in ffdev_jacobian_inverse!')
     end if
 
+    if( present(numerical_rank) ) numerical_rank = 0
     if (k == 0) return
 
     ! LAPACK may report nonconvergence for invalid input.
@@ -196,6 +199,7 @@ subroutine ffdev_jacobian_inverse(jac, ijac, rcond)
     smax = maxval(sig)
     tol  = epsilon(1.0d0) * max(m,n) * smax
     if( present(rcond) ) tol = max(tol,rcond*smax)
+    if( present(numerical_rank) ) numerical_rank = count(sig > tol)
 
     do i = 1, k
        if (sig(i) .gt. tol) then

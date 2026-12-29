@@ -73,6 +73,43 @@ Electrostatic and nonpolar solvation contributions. Both vanish in vacuum.
 .B Sum, Diff
 Sum of unrounded contributions and its difference from Hii(MM).
 Diff checks additivity and should be close to zero even for a poor fit.
+.SS Geometric correction
+With
+.BR "summary on" ,
+set
+.B correction_diagnostic
+in each [ihess] section to
+.B none
+(default),
+.BR full ,
+.B constraints
+or
+.BR both .
+The extra point tables leave fitting, SIA and the original decomposition unchanged.
+Each side uses its own geometry. Supply a physical energy GRADIENT and HESSIAN
+from the same calculation in each target point. PTS cannot verify their origin.
+Missing gradients give N/A. A loaded zero gradient gives zero full correction.
+.PP
+.B full
+represents the gradient by minimum-norm coefficients of the complete
+bond, angle and proper torsion Jacobian in Angstrom and radians.
+Redundancy makes the result depend on this convention.
+.B constraints
+uses the unscaled RST columns and reports minimum-norm multipliers for
+L = E + lambda*c. The correction coefficients are minus lambda.
+QM constraint provenance is unverified. Harmonic restraints give an approximate
+interpretation even if the residual is small. A large residual indicates incomplete
+gradient reconstruction or a nonstationary constrained point.
+This projection uses the full internal inverse Jacobian and does not restrict
+motion to the constraint tangent space.
+.PP
+C is the signed projected geometric term obtained by central differences
+of coordinate derivatives at fixed coefficients (maximum Cartesian step
+0.0001 Angstrom). Hc = H \- C. Delta, DeltaC and CorrD are MM minus QM
+for H, Hc and C respectively. DeltaC = Delta \- CorrD.
+All columns use kcal/mol/Angstrom^2 for bonds or kcal/mol/rad^2 for angles.
+RMS values use the point weight once per selected row with both corrections
+available. Missing data can make the paired raw RMS differ from the penalty.
 .SH SEE ALSO
 .BR mmoptimize (1),
 .BR ffhessian (1)

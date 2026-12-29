@@ -76,6 +76,7 @@ program ihess
     allocate(jac(3*n,m),ijac(m,3*n),matrix(3*n,3*n))
     call ffdev_jacobian_calc_all(top,geo%crd,jac)
     call ffdev_jacobian_inverse(jac,ijac)
+    call check_corrections()
     call check_sensitivities()
     do c=1,HC_COUNT
         matrix = reshape(parts(:,:,:,:,c),shape(matrix))
@@ -139,6 +140,67 @@ program ihess
     if( any(geo%ihess_parts(1,HC_ANGLE:) /= 0) ) error stop 'inactive terms'
 
 contains
+! ==============================================================================
+! check_corrections compares the redundant projection at the host geometry to
+! Cartesian Jacobian differences. Also test a missing MM gradient using the
+! host physical Hessian and gradient as a matching synthetic target.
+! ==============================================================================
+
+subroutine check_corrections()
+
+    use ffdev_ihess_diagnostic
+
+    implicit none
+    type(GEOMETRY)          :: sample
+    type(IHESS_STATS)       :: stats(2)
+    real(DEVDP),parameter   :: h = 1.0d-5 ! Angstrom
+    real(DEVDP),allocatable :: plus(:,:),minus(:,:),cart(:,:),coeff(:)
+    real(DEVDP)             :: projected,reference
+    integer                 :: row,component,atom,axis,output
+    logical                 :: valid
+    ! --------------------------------------------------------------------------
+
+    ! Hold the minimum-norm internal gradient fixed for all Cartesian directions.
+    allocate(plus(3*n,m),minus(3*n,m),cart(3*n,3*n))
+    coeff = matmul(ijac,reshape(grd,[3*n]))
+    do component=1,3*n
+        atom = (component-1)/3+1
+        axis = mod(component-1,3)+1
+        crd(axis,atom) = geo%crd(axis,atom)+h
+        call ffdev_jacobian_calc_all(top,crd,plus)
+        crd(axis,atom) = geo%crd(axis,atom)-h
+        call ffdev_jacobian_calc_all(top,crd,minus)
+        crd(axis,atom) = geo%crd(axis,atom)
+        cart(:,component) = matmul(plus-minus,coeff)/(2*h)
+    end do
+    do row=1,size(diag)
+        reference = dot_product(ijac(row,:),matmul(cart,ijac(row,:)))
+        call ffdev_ihess_diagnostic_diagonal(top,crd,ijac(row,:),coeff,1.0d-4,projected,valid)
+        if( .not. valid ) error stop 'invalid redundant projection'
+        if( abs(projected-reference) > 1.0d-6+1.0d-5*abs(reference) ) error stop 'redundant correction'
+    end do
+
+    ! Detach only the scratch pointer. Matching corrections should cancel.
+    sample = geo
+    sample%trg_crd => geo%crd
+    sample%trg_hess => geo%hess
+    sample%trg_grd => geo%grd
+    sample%trg_ihess_angles => geo%ihess_angles
+    sample%trg_crd_loaded = .true.
+    sample%trg_hess_loaded = .true.
+    sample%trg_grd_loaded = .true.
+    nullify(sample%grd)
+    output = DEV_OUT
+    open(newunit=DEV_OUT,status='scratch')
+    call ffdev_ihess_diagnostic_point(top,sample,.true.,.false.,'full',1.0d0,stats)
+    close(DEV_OUT)
+    DEV_OUT = output
+    if( stats(1)%paired /= top%nangles .or. stats(1)%squares(3) > 1.0d-12 ) error stop 'scratch gradient'
+    if( any(grd /= geo%grd) .or. any(hess /= geo%hess) .or. any(crd /= geo%crd) ) error stop 'diagnostic state'
+    if( energy /= geo%total_ene .or. any(diag /= [geo%ihess_bonds,geo%ihess_angles]) ) error stop 'diagnostic cache'
+
+end subroutine check_corrections
+
 
 ! ==============================================================================
 ! subroutine check_sensitivities

@@ -509,13 +509,19 @@ subroutine ffdev_errors_summary(logmode)
                 write(DEV_OUT,6) i,j
 
                 do k=1,NumOfErrorFces
-                    if( ErrorFceList(k)%ErrFce%get_pts_weight(i,j) == 0.0d0 ) cycle
-                    printsum = .true.
-                    call ErrorFceList(k)%ErrFce%print_pts_summary_errfce(sets(i)%top,sets(i)%geo(j),printsum)
+                    associate(item => ErrorFceList(k)%ErrFce)
+                        item%SummaryWeight = item%get_pts_weight(i,j)
+                        if( item%SummaryWeight == 0.0d0 ) cycle
+                        printsum = .true.
+                        call item%print_pts_summary_errfce(sets(i)%top,sets(i)%geo(j),printsum)
+                    end associate
                 end do
                 ! Both ihess realms share the diagonals only for this point.
                 if( allocated(sets(i)%geo(j)%ihess_parts) ) deallocate(sets(i)%geo(j)%ihess_parts)
             end do
+        end do
+        do k=1,NumOfErrorFces
+            call ErrorFceList(k)%ErrFce%finish_pts_summary()
         end do
     end if
 
