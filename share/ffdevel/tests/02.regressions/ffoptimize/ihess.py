@@ -199,7 +199,7 @@ def check_diagnostics(log):
             np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=1e-9)
 
 
-def run(bond="", angle="", only="on", summary="on", threads=1, sia=False, diagnostic="", mixed=False):
+def run(bond="", angle="", only="on", summary="on", threads=1, sia=False, diagnostic="", mixed=False, bond_realm="bond_k"):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         (work / "sys.stop").symlink_to(diphosphate / "sys.stop")
@@ -221,12 +221,13 @@ def run(bond="", angle="", only="on", summary="on", threads=1, sia=False, diagno
         ctrl = "{FFPARAMS}\n[control]\nverbosity 0\nseed 22\n{FFERROR}\n"
         expected = []
         for realm, option in (("Bond", bond), ("Angle", angle)):
-            ctrl += f"[ihess]\nenabled on\nsummary {summary}\nonlyffopt {only}\nrealm {realm.lower()}_k\n"
+            realm_key = bond_realm if realm == "Bond" else "angle_k"
+            ctrl += f"[ihess]\nenabled on\nsummary {summary}\nonlyffopt {only}\nrealm {realm_key}\n"
             if sia:
                 ctrl += "sia on\nsia_matrix on\n"
             if diagnostic:
                 mode = diagnostic[realm] if isinstance(diagnostic, dict) else diagnostic
-                ctrl += f"correction_diagnostic {mode}\n"
+                ctrl += f"corrdiag {mode}\n"
             if option:
                 ctrl += f"decomposition {option}\n"
             if option == summary == "on":
@@ -249,8 +250,11 @@ nruns 1
         result = subprocess.run([root / "bin/ffoptimize", "targets", "ctrl"], cwd=work,
                                 env=dict(os.environ, OMP_NUM_THREADS=str(threads)),
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if bond_realm == "bond_r0":
+            assert result.returncode != 0 and "Unknown value for realm" in result.stdout
+            return
         if diagnostic == "invalid":
-            assert result.returncode != 0 and "Unknown correction_diagnostic" in result.stdout
+            assert result.returncode != 0 and "Unknown value for corrdiag" in result.stdout
             return
         assert result.returncode == 0, result.stdout[-1500:]
         logs = {}
@@ -301,3 +305,4 @@ assert plain == run("on", "on", sia=True, mixed=True, diagnostic="both")
 run(summary="off", diagnostic="both")
 run(diagnostic={"Bond": "full", "Angle": "constraints"})
 run(diagnostic="invalid")
+run(bond_realm="bond_r0")

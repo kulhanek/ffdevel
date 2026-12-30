@@ -156,7 +156,7 @@ The last identity is a useful diagnostic consistency check. Differences between 
 Add an optional key in the existing ihess error-item control block:
 
 ```text
-correction_diagnostic none
+corrdiag none
 ```
 
 Allowed values:

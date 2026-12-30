@@ -24,12 +24,16 @@ use ffdev_ihess_diagnostic
 
 !===============================================================================
 
+integer,parameter,private       :: DIAG_NONE = 0
+character(11),parameter,private :: DIAG_NAMES(0:3) = [character(11) :: 'none','full','constraints','both']
+character(7),parameter,private  :: IHESS_REALMS(0:1) = [character(7) :: 'bond_k','angle_k']
+
 type, extends(ErrorFceType) :: TypeEFTIHess
 
-    character(11)   :: correction_diagnostic
-    type(IHESS_STATS) :: stats(2)
-    logical         :: Decomposition
-    integer         :: Realm                ! BOND_K or ANGLE_K
+    integer             :: CorrDiag
+    type(IHESS_STATS)   :: stats(2)
+    logical             :: Decomposition
+    integer             :: Realm                ! BOND_K or ANGLE_K
 
     contains
         ! executive methods
@@ -38,7 +42,7 @@ type, extends(ErrorFceType) :: TypeEFTIHess
         procedure   :: set_title_errfce         => ffdev_err_ihess_set_title
         procedure   :: setup_domains_errfce     => ffdev_err_ihess_setup_domains_errfce
         procedure   :: calc_errfce              => ffdev_err_ihess_error
-        procedure   :: finish_pts_summary     => ffdev_err_ihess_finish
+        procedure   :: finish_pts_summary       => ffdev_err_ihess_finish
         procedure   :: print_pts_summary_errfce => ffdev_err_ihess_summary
         procedure   :: print_sia_summary_errfce => ffdev_err_ihess_sia
 end type TypeEFTIHess
@@ -47,6 +51,7 @@ contains
 
 ! ==============================================================================
 ! subroutine ffdev_err_ihess_init
+! Initialize err_item for bond force constants with diagnostics disabled.
 ! ==============================================================================
 
 subroutine ffdev_err_ihess_init(err_item)
@@ -59,7 +64,7 @@ subroutine ffdev_err_ihess_init(err_item)
 
     call err_item%ErrorFceType%init_errfce()
 
-    err_item%correction_diagnostic = 'none'
+    err_item%CorrDiag         = DIAG_NONE
     err_item%Decomposition    = .false.
     err_item%Realm            = REALM_BOND_K
 
@@ -67,54 +72,32 @@ end subroutine ffdev_err_ihess_init
 
 ! ==============================================================================
 ! subroutine ffdev_err_ihess_ctrl
+! Read the force constant realm and reporting options for err_item from fin.
 ! ==============================================================================
 
 subroutine ffdev_err_ihess_ctrl(err_item,fin)
 
-    use ffdev_utils
-    use prmfile
+    use ffdev_control_utils
     use ffdev_parameters_dat
-    use ffdev_parameters
+    use prmfile
 
     implicit none
-    class(TypeEFTIHess)     :: err_item
-    type(PRMFILE_TYPE)      :: fin
+    class(TypeEFTIHess) :: err_item
+    type(PRMFILE_TYPE)  :: fin
     ! --------------------------------------------
-    character(PRMFILE_MAX_PATH) :: realm,mode
+    integer,parameter   :: realm_ids(0:1) = [REALM_BOND_K,REALM_ANGLE_K]
+    integer             :: realm
     ! --------------------------------------------------------------------------
 
     call err_item%ErrorFceType%load_errfce(fin)
 
-    realm = ffdev_parameters_get_realm_name(err_item%Realm)
+    ! Map the two supported choices to the global parameter realm IDs.
+    realm = merge(1,0,err_item%Realm == REALM_ANGLE_K)
+    call ffdev_ctrl_read_keyitem(fin,'Realm (realm)',IHESS_REALMS,realm)
+    err_item%Realm = realm_ids(realm)
 
-    if( prmfile_get_string_by_key(fin,'realm', realm)) then
-        write(DEV_OUT,160) realm
-    else
-        write(DEV_OUT,165) realm
-    end if
-
-    err_item%Realm = ffdev_parameters_get_realmid(realm)
-
-    if( prmfile_get_logical_by_key(fin,'decomposition',err_item%Decomposition) ) then
-        write(DEV_OUT,170) prmfile_onoff(err_item%Decomposition)
-    else
-        write(DEV_OUT,175) prmfile_onoff(err_item%Decomposition)
-    end if
-
-    if( prmfile_get_string_by_key(fin,'correction_diagnostic',mode) ) then
-        select case(mode)
-            case('none','full','constraints','both')
-                err_item%correction_diagnostic = trim(mode)
-                write(DEV_OUT,'(a,a12)') 'Geometric correction (correction_diagnostic) = ',trim(mode)
-            case default
-                call ffdev_utils_exit(DEV_ERR,1,'Unknown correction_diagnostic: '//trim(mode))
-        end select
-    end if
-
-170  format ('Hii decomposition (decomposition)      = ',a12)
-175  format ('Hii decomposition (decomposition)      = ',a12,'                  (default)')
-160  format ('Realm (realm)                          = ',a12)
-165  format ('Realm (realm)                          = ',a12,'                  (default)')
+    call ffdev_ctrl_read_logical(fin,'Hii decomposition (decomposition)',err_item%Decomposition)
+    call ffdev_ctrl_read_keyitem(fin,'Geometric correction (corrdiag)',DIAG_NAMES,err_item%CorrDiag)
 
 end subroutine ffdev_err_ihess_ctrl
 
@@ -280,7 +263,7 @@ subroutine ffdev_err_ihess_summary(err_item,top,geo,printsum)
             if( printsum .and. top%nbonds > 0 ) then
                 call ffdev_hessian_print_trg_ihess_bonds(top,geo,err_item%OnlyFFOpt)
                 if( err_item%Decomposition ) then
-                    if( err_item%correction_diagnostic /= 'none' ) write(DEV_OUT,'(a)') '# Uncorrected decomposition'
+                    if( err_item%CorrDiag /= DIAG_NONE ) write(DEV_OUT,'(a)') '# Uncorrected decomposition'
                     call ffdev_hessian_print_parts(top,geo,err_item%OnlyFFOpt,.false.)
                 end if
             end if
@@ -289,7 +272,7 @@ subroutine ffdev_err_ihess_summary(err_item,top,geo,printsum)
             if( printsum .and. top%nangles > 0 ) then
                 call ffdev_hessian_print_trg_ihess_angles(top,geo,err_item%OnlyFFOpt)
                 if( err_item%Decomposition ) then
-                    if( err_item%correction_diagnostic /= 'none' ) write(DEV_OUT,'(a)') '# Uncorrected decomposition'
+                    if( err_item%CorrDiag /= DIAG_NONE ) write(DEV_OUT,'(a)') '# Uncorrected decomposition'
                     call ffdev_hessian_print_parts(top,geo,err_item%OnlyFFOpt,.true.)
                 end if
             end if
@@ -298,9 +281,9 @@ subroutine ffdev_err_ihess_summary(err_item,top,geo,printsum)
             call ffdev_utils_exit(DEV_ERR,1,'Unsupported realm in ffdev_err_ihess_summary!')
     end select
 
-    if( requested .and. printsum .and. err_item%correction_diagnostic /= 'none' ) then
+    if( requested .and. printsum .and. err_item%CorrDiag /= DIAG_NONE ) then
         call ffdev_ihess_diagnostic_point(top,geo,err_item%Realm == REALM_ANGLE_K,err_item%OnlyFFOpt, &
-            err_item%correction_diagnostic,err_item%SummaryWeight,err_item%stats)
+            DIAG_NAMES(err_item%CorrDiag),err_item%SummaryWeight,err_item%stats)
     end if
 
 end subroutine ffdev_err_ihess_summary
@@ -320,7 +303,8 @@ subroutine ffdev_err_ihess_finish(err_item)
 
     err_item%SummaryWeight = 0.0d0
     if( .not. any(err_item%stats%printed) ) return
-    call ffdev_ihess_diagnostic_totals(err_item%stats,err_item%correction_diagnostic,err_item%Realm == REALM_ANGLE_K)
+    call ffdev_ihess_diagnostic_totals(err_item%stats,DIAG_NAMES(err_item%CorrDiag), &
+                                       err_item%Realm == REALM_ANGLE_K)
     err_item%stats = IHESS_STATS()
 
 end subroutine ffdev_err_ihess_finish
