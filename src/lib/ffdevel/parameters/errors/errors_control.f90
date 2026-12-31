@@ -76,6 +76,7 @@ subroutine ffdev_errors_ctrl(fin)
 
         ! setup error function
         call ErrorFceList(i)%ErrFce%init_errfce()
+        ErrorFceList(i)%ErrFce%Section = trim(errfcename)
         call ErrorFceList(i)%ErrFce%load_errfce(fin)
         call ErrorFceList(i)%ErrFce%set_title_errfce()
 
@@ -115,6 +116,7 @@ subroutine ffdev_errors_ctrl_create_errfce(errfce,errfcename)
 ! parameters
     use ffdev_err_l1reg
     use ffdev_err_l2reg
+    use ffdev_err_siareg
     use ffdev_err_bond_r0
     use ffdev_err_angle_a0
     use ffdev_err_pacpnl
@@ -156,6 +158,8 @@ subroutine ffdev_errors_ctrl_create_errfce(errfce,errfcename)
     ! parameters
         case('l1reg')
             allocate(TypeEFTL1Reg::errfce, stat = alloc_stat)
+        case('siareg')
+            allocate(TypeEFTSIAReg::errfce, stat = alloc_stat)
         case('l2reg')
             allocate(TypeEFTL2Reg::errfce, stat = alloc_stat)
         case('bond_r0')

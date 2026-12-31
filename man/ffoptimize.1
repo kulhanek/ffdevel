@@ -107,6 +107,165 @@ mean by sum_group(w g)/W_G. A one-point set can then have a nonzero
 residual and sensitivity when the group has other points.
 Removing uniform sensitivities can expose parameter degeneracy
 and need not improve variance inflation factors or the condition number.
+.SH SENSITIVITY-INFORMED REGULARIZATION
+The optional [siareg] prior in {FFERROR} suppresses parameters or directions
+weakly supported by physical data. Both enabled and summary default to off.
+For a torsion-amplitude fit, start with the following example.
+.PP
+.nf
+{FFERROR}
+[energy]
+enabled         on
+sia             on
+reference       centered
+mode            we2is2
+[siareg]
+enabled         on
+summary         on
+method          spectral-floor
+source          combined
+onlyffopt       on
+realm           dih_v
+reference       zero
+update          initial
+context         active
+parameter_scale native
+threshold       0.10
+threshold_mode  relative
+power           2.0
+max_factor      1000
+scale_fac       1.0
+weight          1.0
+.fi
+.PP
+The displayed [siareg] settings other than enabled and summary are defaults.
+The objective adds weight/scale_fac times the raw value, using mode weis.
+Weight may be zero. Scale_fac must be positive. The optimization log shows
+raw SIAReg and weighted SIAReg(w). Summary controls the diagnostic tables
+independently of the physical sia and sia_matrix flags.
+Existing [l1reg] and [l2reg] can be used alongside this prior.
+.SS Physical information
+Source combined includes enabled physical penalties with sia on. To use
+one kind of physical observation, specify energy, zgrad, cvpgrad, ihess,
+bonds, angles, dihedrals, impropers, nbdists or rmsd. Repeated sections
+with the same key contribute together. Enable the requested physical
+source and its sia flag even when summary is off.
+.PP
+SIAReg uses the same weighted residual derivatives, masks, centering,
+projections and normalization as physical SIA. Energy and derivative
+blocks use fixed coordinates. Geometry blocks use the existing restrained
+geometry response approximation. Solvent derivatives are omitted.
+For physical weight w, scale s and local RMS R, the information
+coefficient is w/s^2 for we2is2 and w/(2sR) for weis.
+The latter is frozen and omits the rank-one term of the exact RMS Hessian.
+As in combined SIA, zero-RMS weis blocks are skipped.
+An unavailable required matrix prevents initialization.
+Individual physical SIA reports exclude overall weights, so their
+singular values can differ from those used here.
+.PP
+Priors never enter physical rank, sensitivity, VIF or uncertainty estimates.
+Changed parameters and geometries can indirectly change later reports.
+Stabilizing a parameter does not make it experimentally identifiable.
+.SS Coordinates and selection
+Use a parameter realm or all. Each independent active root contributes
+once, including tied fits. An empty selection costs zero. Onlyffopt off
+requires every selected root to be active because physical SIA supplies
+only active columns. In active context the selected columns are projected
+orthogonally to the span of all other varying columns using a rank-revealing
+SVD. This accounts for compensations without assuming nuisance priors.
+Context selected omits the projection.
+.PP
+The scaled deviation is z=(p-reference)/d. Reference zero suits signed
+amplitudes. Use initial for equilibrium parameters and most force constants.
+Initial captures each newly selected root before fitting and persists across
+stages until a new [siareg] configuration. Native uses d=1 in internal units.
+Mixed native units can dominate the spectrum. For parameter_scale realm,
+provide a positive scale for every realm in the chosen context inside
+[siareg], for example
+.PP
+.nf
+reference       initial
+parameter_scale realm
+scale_dih_v     1.0
+scale_bond_r0   0.02
+scale_angle_a0  5.0
+scale_angle_k   20.0
+.fi
+.PP
+Distances use angstroms, energies kcal/mol and input angles and phases
+degrees. Angular values convert to radians internally. Force constants
+remain in internal units such as kcal/mol/rad^2.
+The analysis multiplies each sensitivity column by d before projection.
+.SS Methods
+A relative threshold in (0,1] multiplies the largest support value.
+An absolute threshold is positive and uses the scaled sensitivity units.
+For adaptive methods the factor for support x and effective threshold t
+is (t/x)^power clipped to [1,max_factor]. Numerical zeros receive
+max_factor. Power must be positive and max_factor at least one.
+.PP
+For ism-l1 and ism-l2, support is independent sensitivity, the norm
+remaining after projecting out all other selected columns. A coordinate
+with a null-space component has zero support. The raw value is the mean
+of factor times abs(z) or z^2. The baseline factor one recovers ordinary
+L1 or L2 for the same independent selection, zero reference and native
+scales. Both methods can suppress individual amplitudes even when their
+sum is well determined. Numerical central differences use a symmetric
+zero slope at an L1 kink. The separate combined-mode table reports the
+absolute-step cusp apart from quadratic changes.
+.PP
+Directional methods rotate z into the full right singular basis, giving
+coordinates c and singular values sigma, including implicit zero modes.
+For svd-l2 the raw value is the mean of factor times c^2 with support sigma.
+For spectral-floor it is the sum of max(0,t^2-sigma^2) times c^2.
+Power and max_factor have no effect on spectral-floor. There is no mean
+or half factor. For g=weight/scale_fac the effective quadratic coefficient
+is sigma^2+g*max(0,t^2-sigma^2). At g=1 the frozen local squared-residual
+surrogate has an exact information floor t^2. Its Hessian is twice
+the quadratic coefficient. This guarantee does not extend to the full
+nonlinear or relaxed objective. With no supported direction a relative
+floor is zero. Choose an absolute floor or adaptive L2 in that case.
+.PP
+The following are alternative sections for comparing adaptive methods
+with the physical configuration above. Calibrate weights on held-out data.
+.PP
+.nf
+[siareg]
+enabled on
+method ism-l1
+weight 0.02
+update initial
+.fi
+.PP
+.nf
+[siareg]
+enabled on
+method ism-l2
+weight 0.02
+update initial
+.fi
+.PP
+.nf
+[siareg]
+enabled on
+method svd-l2
+weight 0.02
+summary on
+update summary
+.fi
+.SS Snapshot lifetime
+Each FFOPT stage prepares a common baseline before any random starts.
+FFEVAL uses its single evaluation. With update initial, later physical
+reports leave this prior fixed. Update summary also computes pending
+candidates at existing SIA events (1 initial, 2 intermediate, 3 final,
+4 best). Their diagnostics appear in the SIA output. Active tables
+remain in the error log. A rejected candidate leaves the active prior intact.
+.PP
+Steepest descent, L-BFGS and NLopt (including BOBYQA and COBYLA) have one
+invocation per stage. Shark CMA-ES trials form one comparison batch,
+including bestsol mean. No solver installs a candidate within that stage.
+The final common summary describes the accepted solution. A subsequent
+stage builds fresh information and reevaluates its baseline with new
+solver history. Pending snapshots are never reused across stages.
 .SH INTERNAL HESSIAN SUMMARY
 In the {FFERROR} group, each [ihess] section controls one realm.
 For example, to inspect the curvature of fitted angles, use

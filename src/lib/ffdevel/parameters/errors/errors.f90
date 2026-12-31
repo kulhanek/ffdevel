@@ -138,6 +138,9 @@ subroutine ffdev_errors_ffopt_header_I()
     ! get individual errors
     do i=1,NumOfErrorFces
         write(DEV_OUT,10,ADVANCE='NO') trim(ErrorFceList(i)%ErrFce%Title)
+        associate(err => ErrorFceList(i)%ErrFce)
+            if( err%Enabled .and. err%Section == 'siareg' ) write(DEV_OUT,10,ADVANCE='NO') 'SIAReg(w)'
+        end associate
     end do
 
  10 format(1X,A12)
@@ -158,6 +161,9 @@ subroutine ffdev_errors_ffopt_header_II()
 
     do i=1,NumOfErrorFces
         write(DEV_OUT,10,ADVANCE='NO')
+        associate(err => ErrorFceList(i)%ErrFce)
+            if( err%Enabled .and. err%Section == 'siareg' ) write(DEV_OUT,10,ADVANCE='NO')
+        end associate
     end do
 
  10 format(' ------------')
@@ -178,6 +184,9 @@ subroutine ffdev_errors_ffopt_header_scale_fac()
 
     do i=1,NumOfErrorFces
         write(DEV_OUT,10,ADVANCE='NO') ErrorFceList(i)%ErrFce%ScaleFac
+        associate(err => ErrorFceList(i)%ErrFce)
+            if( err%Enabled .and. err%Section == 'siareg' ) write(DEV_OUT,'(13x)',advance='no')
+        end associate
     end do
 
 10 format(1X,E12.5)
@@ -198,6 +207,9 @@ subroutine ffdev_errors_ffopt_header_weight()
 
     do i=1,NumOfErrorFces
         write(DEV_OUT,10,ADVANCE='NO') ErrorFceList(i)%ErrFce%Weight
+        associate(err => ErrorFceList(i)%ErrFce)
+            if( err%Enabled .and. err%Section == 'siareg' ) write(DEV_OUT,'(13x)',advance='no')
+        end associate
     end do
 
 10 format(1X,E12.5)
@@ -223,6 +235,9 @@ subroutine ffdev_errors_ffopt_header_emode()
             case(EM_WEIS)
                 write(DEV_OUT,10,ADVANCE='NO') 'w*e/s'
         end select
+        associate(err => ErrorFceList(i)%ErrFce)
+            if( err%Enabled .and. err%Section == 'siareg' ) write(DEV_OUT,10,ADVANCE='NO') 'weighted'
+        end associate
     end do
 
 10 format(1X,A12)
@@ -243,6 +258,9 @@ subroutine ffdev_errors_ffopt_results()
 
     do i=1,NumOfErrorFces
         write(DEV_OUT,10,ADVANCE='NO') ErrorFceList(i)%ErrFce%RepValue
+        associate(err => ErrorFceList(i)%ErrFce)
+            if( err%Enabled .and. err%Section == 'siareg' ) write(DEV_OUT,10,ADVANCE='NO') err%Weight*err%RepValue/err%ScaleFac
+        end associate
     end do
 
 10 format(1X,E12.5)
@@ -288,6 +306,7 @@ subroutine ffdev_errors_sia_regularization(ids,fit)
     do k=1,NumOfErrorFces
         select type(reg => ErrorFceList(k)%ErrFce)
         class is(RegularizationType)
+            if( reg%Section == 'siareg' ) cycle
             if( .not. reg%Enabled .or. reg%Weight <= 0.0d0 ) cycle
             kink = 0.0d0
             quad = 0.0d0
@@ -336,27 +355,38 @@ logical function ffdev_errors_sia_requested()
 
 end function ffdev_errors_sia_requested
 
-subroutine ffdev_errors_sia_summary()
+! ==============================================================================
+! ffdev_errors_sia_collect reports physical blocks and returns nb normalized
+! blocks with objective coefficients. Missing sources are listed in failed.
+! ==============================================================================
+subroutine ffdev_errors_sia_collect(blocks,nb,failed)
 
-    use ffdev_sia_dat, only: SIA_SPECTRUM, sia_cache
-    use ffdev_sia_analysis, only: ffdev_sia_compare
+    use ffdev_sia_dat, only: sia_cache
     use ffdev_targetset_dat, only: nsets
 
     implicit none
-    integer :: k,nb
-    type(SIA_BLOCK),allocatable :: blocks(:)
-    type(SIA_SPECTRUM) :: fit
-    real(DEVDP) :: scale,weight
+    type(SIA_BLOCK),allocatable,intent(out) :: blocks(:)
+    integer,intent(out)                     :: nb
+    character(*),intent(out)                :: failed(:)
+    ! -------------------------------------------
+    integer                                 :: k
+    real(DEVDP)                             :: scale,weight
+    ! --------------------------------------------------------------------------
 
     ! Collect only enabled physical penalties that produced SIA rows.
     allocate(blocks(NumOfErrorFces),sia_cache(nsets))
+    failed = ''
     nb = 0
     do k=1,NumOfErrorFces
         associate(err => ErrorFceList(k)%ErrFce)
             err%SIAInfo = SIA_BLOCK()
             if( .not. err%SIA ) cycle
             call err%print_sia_summary_errfce()
-            if( .not. allocated(err%SIAInfo%rows) ) cycle
+            if( .not. allocated(err%SIAInfo%rows) ) then
+                ! Non-SIA penalties can also accept the generic sia keyword.
+                if( err%Enabled .and. index(' '//SIA_SOURCES//' ',' '//trim(err%Section)//' ') > 0 ) failed(k) = err%Section
+                cycle
+            end if
             call move_alloc(err%SIAInfo%rows,blocks(nb+1)%rows)
             call move_alloc(err%SIAInfo%ids,blocks(nb+1)%ids)
             if( .not. err%Enabled .or. err%Weight == 0.0d0 ) cycle
@@ -381,6 +411,9 @@ subroutine ffdev_errors_sia_summary()
             end select
             nb = nb+1
             call move_alloc(err%SIAInfo%labels,blocks(nb)%labels)
+            blocks(nb)%source = err%Section
+            blocks(nb)%relaxed = err%SIAInfo%relaxed
+            call move_alloc(err%SIAInfo%mask,blocks(nb)%mask)
             blocks(nb)%name = err%SIAInfo%name
             blocks(nb)%nobs = err%SIAInfo%nobs
             blocks(nb)%numerical = err%SIAInfo%numerical
@@ -389,11 +422,7 @@ subroutine ffdev_errors_sia_summary()
         end associate
     end do
     deallocate(sia_cache)
-    call ffdev_sia_compare(blocks(:nb),fit)
-    if( allocated(fit%sigma) ) call ffdev_errors_sia_regularization(blocks(1)%ids,fit)
-    deallocate(blocks)
-
-end subroutine ffdev_errors_sia_summary
+end subroutine ffdev_errors_sia_collect
 
 ! ==============================================================================
 ! subroutine ffdev_errors_summary

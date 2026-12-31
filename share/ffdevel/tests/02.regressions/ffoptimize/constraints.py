@@ -71,3 +71,10 @@ for projected in (False, True):
         evals, _, _ = run(point*2, threads, expected_failures=2, steps=1)
         assert evals == 2
     print("Constrained fitting and SIA checks passed. Pair evaluations", pair[0])
+
+# SIAReg must inherit the same mask and avoid a second geometry evaluation.
+control = control.replace("{FFEVAL}", "[siareg]\nenabled on\nsummary on\nrealm bond_k\n{FFEVAL}")
+_, log, sia = run(invalid+plain, 2, expected_failures=1)
+assert re.search(r"failed geometry optimizations +2 +1", log)
+assert "Sensitivity matrix rows = 7, columns = 5" in sia
+assert sia.count("installed common stage") == 1

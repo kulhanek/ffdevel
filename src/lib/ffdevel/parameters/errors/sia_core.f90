@@ -547,6 +547,8 @@ subroutine ffdev_sia_report(sia,title,normalizer,print_matrix,summary,method)
     call ffdev_sia_diagnostics(jac,sia%ids,sia%numerical,summary,normalizer,labels)
     if( present(summary) ) then
         summary%name = title
+        summary%mask = sia%source(:,:m)
+        summary%relaxed = sia%relaxed
         call move_alloc(labels,summary%labels)
     end if
 

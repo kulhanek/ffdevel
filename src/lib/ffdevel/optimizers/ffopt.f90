@@ -18,6 +18,7 @@
 module ffdev_ffopt
 
 use ffdev_sizes
+use ffdev_err_siareg
 use ffdev_constants
 use ffdev_variables
 
@@ -240,10 +241,11 @@ subroutine ffdev_ffopt_single_point()
     call ffdev_parameters_gather(FFParams)
 
     ! get error
+    call ffdev_err_siareg_begin()
     call ffdev_parameters_error_only(FFParams,errfcetot,.false.)
 
     ! print error statistics
-    call ffdev_ffopt_write_error_sumlogs(SMMLOG_FINAL,errfcetot)
+    call ffdev_ffopt_summary_event(SMMLOG_FINAL,errfcetot)
 
     ! write error
     write(DEV_OUT,*)
@@ -295,8 +297,9 @@ subroutine ffdev_ffopt_run()
     call ffdev_parameters_gather(FFParams)
 
     ! initial statistics
+    call ffdev_err_siareg_begin()
     call ffdev_parameters_error_only(FFParams,FFError,.false.)
-    call ffdev_ffopt_write_error_sumlogs(SMMLOG_INITIAL,FFError)
+    call ffdev_ffopt_summary_event(SMMLOG_INITIAL,FFError,combined=OptimizationMethod == MINIMIZATION_SHARK)
 
     write(DEV_OUT,*)
     write(DEV_OUT,1)
@@ -332,10 +335,10 @@ subroutine ffdev_ffopt_run()
 
     if( OptimizationMethod == MINIMIZATION_SHARK .and. Shark_NRuns > 1 ) then
         ! opt_shark_nruns has already evaluated the selected solution.
-        call ffdev_ffopt_write_error_sumlogs(SMMLOG_FINAL,FFError,combined=.true.)
+        call ffdev_ffopt_summary_event(SMMLOG_FINAL,FFError,combined=.true.)
     else
         call ffdev_parameters_error_only(FFParams,FFError,.false.)
-        call ffdev_ffopt_write_error_sumlogs(SMMLOG_FINAL,FFError)
+        call ffdev_ffopt_summary_event(SMMLOG_FINAL,FFError)
     end if
 
     deallocate(FFParams,FFParamsGrd)
@@ -347,10 +350,12 @@ subroutine ffdev_ffopt_run()
 end subroutine ffdev_ffopt_run
 
 !===============================================================================
-! subroutine ffdev_ffopt_write_error_sumlogs
+! ffdev_ffopt_summary_event collects physical SIA once for logmode, completes
+! the baseline errfcetot when preparing a stage, and writes reports. combined
+! selects the common output stem after stochastic trial selection.
 !===============================================================================
 
-subroutine ffdev_ffopt_write_error_sumlogs(logmode,errfcetot,combined)
+subroutine ffdev_ffopt_summary_event(logmode,errfcetot,combined)
 
     use ffdev_targetset_dat
     use ffdev_errors
@@ -361,19 +366,29 @@ subroutine ffdev_ffopt_write_error_sumlogs(logmode,errfcetot,combined)
     use ffdev_ffopt_dat
 
     implicit none
-    integer                 :: logmode
-    real(DEVDP),intent(in)  :: errfcetot
+    integer,intent(in)          :: logmode
+    real(DEVDP),intent(inout)   :: errfcetot
     logical,optional,intent(in) :: combined
     ! --------------------------------------------
     character(len=MAX_PATH) :: sname,stem
     character(len=MAX_PATH) :: pname
+    integer                 :: k
+    logical                 :: regularized
     character(len=MAX_PATH) :: progname
     ! --------------------------------------------------------------------------
+
+    stem = ''
+    regularized = any([(ErrorFceList(k)%ErrFce%Section == 'siareg' .and. &
+                        ErrorFceList(k)%ErrFce%Enabled,k=1,NumOfErrorFces)])
 
     if( SaveSumLogs ) then
         select case(logmode)
             case(SMMLOG_INITIAL)
                 write(progname,10) CurrentProgID, CurrentProgRP
+                ! Keep the common baseline separate from the first Shark trial.
+                if( regularized .and. present(combined) ) then
+                    if( combined ) write(progname,11) CurrentProgID
+                end if
                 stem = trim(SaveSumLogsPath)//'/'//trim(progname)//'-0.initial'
                 write(DEV_OUT,*)
 
@@ -395,6 +410,12 @@ subroutine ffdev_ffopt_write_error_sumlogs(logmode,errfcetot,combined)
                 write(DEV_OUT,*)
         end select
 
+    end if
+
+    ! Finish the complete objective before logging it or starting a solver.
+    if( regularized ) call ffdev_ffopt_process_sia(logmode,errfcetot,stem)
+
+    if( SaveSumLogs ) then
         sname = trim(stem)//'.log'
         pname = trim(stem)//'.prms'
         write(DEV_OUT,30) trim(sname)
@@ -470,26 +491,15 @@ subroutine ffdev_ffopt_write_error_sumlogs(logmode,errfcetot,combined)
         ! restore output stream
         DEV_OUT = DEV_STD_OUTPUT
 
-        if( ffdev_errors_sia_requested() ) then
-            sname = trim(stem)//'.sia'
-            call ffdev_utils_open(DEV_ERRSUMLOG,sname,'U')
-            DEV_OUT = DEV_ERRSUMLOG
-            call ffdev_errors_sia_summary()
-            close(DEV_ERRSUMLOG)
-            DEV_OUT = DEV_STD_OUTPUT
-            write(DEV_OUT,31) trim(sname)
-        end if
     else
-        ! print statistics
         call ffdev_errors_summary(logmode)
-        if( ffdev_errors_sia_requested() ) call ffdev_errors_sia_summary()
     end if
+    if( .not. regularized .and. ffdev_errors_sia_requested() ) call ffdev_ffopt_process_sia(logmode,errfcetot,stem)
 
   1 format('# ==============================================================================')
  10 format('errorsum-',I3.3,'-',I3.3)
  11 format('errorsum-',I3.3)
  30 format('>>> Error summary written to: ',A)
- 31 format('>>> SIA summary written to: ',A)
 
  40 format('# Scale factor ')
  42 format('# Weight       ')
@@ -499,7 +509,47 @@ subroutine ffdev_ffopt_write_error_sumlogs(logmode,errfcetot,combined)
 200 format('# -------------')
 300 format(E15.5)
 
-end subroutine ffdev_ffopt_write_error_sumlogs
+end subroutine ffdev_ffopt_summary_event
+
+! ==============================================================================
+! ffdev_ffopt_process_sia routes physical diagnostics to stem.sia or standard output.
+! logmode identifies the event, total receives the initial prior increment.
+! ==============================================================================
+subroutine ffdev_ffopt_process_sia(logmode,total,stem)
+    use ffdev_targetset_dat, only: SaveSumLogs
+    use ffdev_errors
+    use ffdev_sia_dat, only: SIA_SPECTRUM
+    use ffdev_sia_analysis, only: ffdev_sia_compare
+    use ffdev_utils
+    use ffdev_ffopt_dat
+    use ffdev_parameters_dat
+    implicit none
+    integer,intent(in)          :: logmode
+    real(DEVDP),intent(inout)   :: total
+    character(*),intent(in)     :: stem
+    ! -------------------------------------------
+    type(SIA_BLOCK),allocatable :: blocks(:)
+    type(SIA_SPECTRUM)          :: fit
+    character(32)               :: failed(NumOfErrorFces)
+    integer                     :: nb
+    ! --------------------------------------------------------------------------
+    if( SaveSumLogs ) then
+        call ffdev_utils_open(DEV_ERRSUMLOG,trim(stem)//'.sia','U')
+        DEV_OUT = DEV_ERRSUMLOG
+    end if
+    call ffdev_errors_sia_collect(blocks,nb,failed)
+    call ffdev_err_siareg_event(blocks(:nb),failed,logmode,total)
+    call ffdev_sia_compare(blocks(:nb),fit)
+    if( allocated(fit%sigma) ) then
+        call ffdev_errors_sia_regularization(blocks(1)%ids,fit)
+        call ffdev_err_siareg_modes(blocks(1)%ids,fit)
+    end if
+    if( SaveSumLogs ) then
+        close(DEV_ERRSUMLOG)
+        DEV_OUT = DEV_STD_OUTPUT
+        write(DEV_OUT,'(2a)') '>>> SIA summary written to: ',trim(stem)//'.sia'
+    end if
+end subroutine ffdev_ffopt_process_sia
 
 !===============================================================================
 ! The last evaluation may be a finite-difference perturbation or a trial point.
@@ -515,7 +565,7 @@ subroutine ffdev_ffopt_intermediate_summary()
     real(DEVDP) :: summary_error
 
     call ffdev_parameters_error_only(FFParams,summary_error,.false.)
-    call ffdev_ffopt_write_error_sumlogs(SMMLOG_INTERMEDIATE,summary_error)
+    call ffdev_ffopt_summary_event(SMMLOG_INTERMEDIATE,summary_error)
 
 end subroutine ffdev_ffopt_intermediate_summary
 
@@ -942,7 +992,7 @@ subroutine opt_nlopt_fce(value, n, x, grad, need_gradient, istep)
             if( need_gradient > 0 ) then
                 call ffdev_ffopt_intermediate_summary()
             else
-                call ffdev_ffopt_write_error_sumlogs(SMMLOG_INTERMEDIATE,FFError)
+                call ffdev_ffopt_summary_event(SMMLOG_INTERMEDIATE,FFError)
             end if
         end if
     end if
@@ -1051,10 +1101,10 @@ subroutine opt_shark_nruns
 ! print final parameters
         call ffdev_parameters_print_parameters(PARAMS_SUMMARY_OPTIMIZED)
 
-        call ffdev_ffopt_write_error_sumlogs(SMMLOG_FINAL,FFError)
+        call ffdev_ffopt_summary_event(SMMLOG_FINAL,FFError)
 
         if( (istep .eq. 1) .or. (besterr .gt. FFError) ) then
-            call ffdev_ffopt_write_error_sumlogs(SMMLOG_BEST,FFError)
+            call ffdev_ffopt_summary_event(SMMLOG_BEST,FFError)
             besterr = FFError
         end if
 
@@ -1166,7 +1216,7 @@ subroutine opt_shark
     call write_header(.false.)
     call write_results(istep,FFError,0.0d0,0.0d0,.true.)
 
-    call ffdev_ffopt_write_error_sumlogs(SMMLOG_INITIAL,FFError)
+    call ffdev_ffopt_summary_event(SMMLOG_INITIAL,FFError)
 
     write(DEV_OUT,*)
     write(DEV_OUT,20)

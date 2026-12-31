@@ -32,6 +32,9 @@ real(DEVDP),parameter,public :: SIA_WEAK_RATIO = 1.0d-3
 ! ------------------------------------------------------------------------------
 
 type SIA_BLOCK
+    character(32)               :: source = ''
+    integer,allocatable         :: mask(:,:)    ! set, geometry and component by observation
+    logical                     :: relaxed = .false.
     ! Accept either raw sensitivity rows or their compact equivalent diag(sigma)*V^T.
     real(DEVDP),allocatable     :: rows(:,:)
     integer,allocatable         :: ids(:)

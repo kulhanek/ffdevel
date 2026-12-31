@@ -24,6 +24,9 @@ use ffdev_variables
 
 ! ------------------------------------------------------------------------------
 
+! Physical error sections that implement the SIA row builder.
+character(*),parameter :: SIA_SOURCES = 'energy zgrad cvpgrad ihess bonds angles dihedrals impropers nbdists rmsd'
+
 integer,parameter       :: EE_ABS       = 0 ! absolute
 integer,parameter       :: EE_REL       = 1 ! relative
 integer,parameter       :: EE_LOG       = 2 ! log
@@ -66,6 +69,7 @@ private :: prepare_point_weights
 
 ! base class for error function ------------------------------------------------
 type ErrorFceType
+    character(32)               :: Section = ''     ! physical source key for combined SIA
     ! setup
     logical                     :: Enabled          ! enable the error as the part of the optimized objective function
     logical                     :: PrintSummary     ! print error summary
@@ -303,6 +307,8 @@ end function is_set_selected
 
 subroutine load_errfce(err_item,fin)
 
+    use ieee_arithmetic, only: ieee_is_finite
+
     use ffdev_targetset_dat, only: sets,nsets
     use ffdev_control_utils
     use prmfile
@@ -323,10 +329,16 @@ subroutine load_errfce(err_item,fin)
     call ffdev_ctrl_read_logical(fin,'Print sensitivity matrix (sia_matrix)',err_item%PrintSIAMatrix)
     call ffdev_ctrl_read_real8(fin,'Scale factor (scale_fac)',err_item%ScaleFac,'F21.8')
     call ffdev_ctrl_read_real8(fin,'Error weight (weight)',err_item%Weight,'F21.8')
+    if( err_item%Section == 'siareg' ) then
+        if( .not. all(ieee_is_finite([err_item%ScaleFac,err_item%Weight])) ) &
+            call ffdev_utils_exit(DEV_ERR,1,'SIAReg weight and scale_fac must be finite.')
+    end if
     if( .not. (err_item%ScaleFac .gt. 0.0d0) ) then
         call ffdev_utils_exit(DEV_ERR,1,'scale_fac must be positive!')
     end if
-    if( .not. (err_item%Weight .gt. 0.0d0) ) then
+    if( err_item%Section == 'siareg' ) then
+        if( err_item%Weight < 0.0d0 ) call ffdev_utils_exit(DEV_ERR,1,'SIAReg weight must be nonnegative!')
+    else if( .not. (err_item%Weight .gt. 0.0d0) ) then
         call ffdev_utils_exit(DEV_ERR,1,'weight must be positive!')
     end if
     call ffdev_ctrl_read_keyitem(fin,'Error mode (mode)',EM_NAMES,err_item%ErrorMode)
