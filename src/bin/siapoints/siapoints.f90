@@ -41,10 +41,10 @@ program siapoints
     type(set_records),allocatable   :: records(:)
     type(SIA_TYPE)                  :: sia
     character(MAX_PATH)             :: control
-    integer                         :: i,m,n,metrics_unit,stat,baseline
-    integer                         :: parameters_unit
+    integer                         :: m,n,metrics_unit,stat,nbase
+    integer                         :: parameters_unit,lowest
     ! active(:m) maps the current design back to the original point IDs.
-    integer,allocatable             :: active(:)
+    integer,allocatable             :: active(:),restraints(:),offset_group(:)
     logical,allocatable             :: fixed(:)
     real(DEVDP),allocatable         :: weights(:)
     ! --------------------------------------------------------------------------
@@ -68,26 +68,6 @@ program siapoints
     SaveSumLogs = .false.
     call ffdev_targetset_ctrl(fin,.false.,records)
     if( prmfile_count_ulines(fin,'TARGETS') /= 0 ) call fail('Unprocessed TARGETS lines')
-    if( count(.not. sets(:)%isref) /= 1 ) call fail('Specify one candidate SET plus optional reference sets')
-
-    do i=1,nsets
-        if( .not. sets(i)%isref ) exit
-    end do
-
-    select case(EnergyMode)
-        case('absolute')
-            ! Use the candidate derivatives as supplied.
-        case('relative')
-            if( sets(i)%nrefs == 0 ) call fail('energymode relative requires references in the candidate SET')
-        case('centered')
-            if( nsets /= 1 ) call fail('energymode centered requires exactly one SET')
-        case('auto')
-            EnergyMode = 'absolute'
-            if( sets(i)%nrefs > 0 ) EnergyMode = 'relative'
-        case default
-            call fail('energymode must be one of auto, absolute, centered, relative')
-    end select
-    write(DEV_OUT,'(2a)') 'Energy mode (energymode)               = ',trim(EnergyMode)
 
     call ffdev_parameters_init()
     call ffdev_targetset_init_pts()
@@ -107,7 +87,7 @@ program siapoints
     n = size(sia%ids)
     if( n == 0 ) call fail('No active independent parameters')
 
-    call build_rows(i)
+    call build_rows()
     call create_points_dir()
     open(newunit=metrics_unit,file=MetricsName,status='replace',action='write',iostat=stat)
     if( stat /= 0 ) call fail('Cannot open metrics file '//trim(MetricsName))
@@ -117,10 +97,10 @@ program siapoints
         if( stat /= 0 ) call fail('Cannot open parameters file '//trim(ParametersName))
     end if
 
-    call reduce(i)
+    call reduce()
     if( len_trim(ParametersName) > 0 ) close(parameters_unit)
     close(metrics_unit)
-    call save_points(i)
+    call save_points()
     call ffdev_utils_footer('SIA Points')
 
 contains
@@ -141,63 +121,70 @@ end subroutine fail
 
 ! ==============================================================================
 ! subroutine build_rows
+! Build global energy rows and record membership in the base and offset groups.
 ! ==============================================================================
 
-subroutine build_rows(s)
+subroutine build_rows()
 
     implicit none
-    integer         :: s
-    ! -------------------------------------------
-    integer         :: j,k,r,last
+    integer         :: s,j,k,r,id,first
     real(DEVDP)     :: grad(nparams),ref(nparams)
     ! --------------------------------------------------------------------------
 
-    m = sets(s)%ngeos
-    if( FinalSize > m ) call fail('finalsize exceeds the input point count')
+    ! Rows are appended in SET order, so the first nbase rows define the base.
+    first = findloc(sets(:)%isref,.false.,dim=1)
+    if( first == 0 ) call fail('No non-reference SET')
+    nbase = sets(first)%ngeos
+    m = sum(sets(:)%ngeos,mask=.not. sets(:)%isref)
     if( m == 0 ) call fail('No candidate points')
-
-    ! genpoints adds one restraint per perturbation. Keep the original
-    ! baseline and all columns even when a class disappears during reduction.
-    baseline = minval(sets(s)%geo(:m)%nrst)
+    if( FinalSize > m ) call fail('finalsize exceeds the input point count')
     if( FinalSize < 0 ) then
-        FinalSize = count(sets(s)%geo(:m)%nrst == baseline)
+        FinalSize = nbase
+        if( FinalSize == 0 ) call fail('The base SET is empty')
         write(DEV_OUT,'(a,i0)') 'Resolved finalsize from base points    = ',FinalSize
     end if
 
-    allocate(active(m),fixed(m),weights(m))
+    allocate(active(m),fixed(m),weights(m),restraints(m),offset_group(m))
+    do s=1,nsets
+        if( sets(s)%isref ) cycle
 
-    ref = 0
-    if( EnergyMode == 'relative' ) then
-        do k=1,sets(s)%nrefs
-            r = sets(s)%refs(k)
-            call ffdev_sia_energy_row(sets(r)%top,sets(r)%geo(1),grad)
-            ref = ref+grad
+        ! A constant reference cancels only when centering each SET separately.
+        ref = 0.0d0
+        if( ReferenceMode /= REF_CENTERED ) then
+            do k=1,sets(s)%nrefs
+                r = sets(s)%refs(k)
+                call ffdev_sia_energy_row(sets(r)%top,sets(r)%geo(1),grad)
+                ref = ref+grad
+            end do
+        end if
+
+        do j=1,sets(s)%ngeos
+            id = sia%nrows+1
+            active(id) = id
+            fixed(id) = KeepBase .and. s == first
+            offset_group(id) = merge(s,1,ReferenceMode == REF_CENTERED)
+            associate(g => sets(s)%geo(j))
+                restraints(id) = g%nrst
+                weights(id) = g%weight
+                if( .not. ieee_is_finite(g%weight) ) call fail('Nonfinite weight')
+                if( g%weight < 0 ) call fail('Negative weight')
+                call ffdev_sia_energy_row(sets(s)%top,g,grad,ref)
+                call ffdev_sia_add_block(sia,reshape(grad,[1,nparams]),s,j)
+            end associate
         end do
-    end if
-
-    do j=1,m
-        active(j) = j
-        associate(path => records(s)%point(j)%path,g => sets(s)%geo(j))
-            last = len(path)
-            fixed(j) = KeepBase .and. path(max(1,last-8):) == '-base.pts'
-            weights(j) = g%weight
-            if( .not. ieee_is_finite(g%weight) ) call fail('Nonfinite weight')
-            if( g%weight < 0 ) call fail('Negative weight')
-            call ffdev_sia_energy_row(sets(s)%top,g,grad,ref)
-            call ffdev_sia_add_block(sia,reshape(grad,[1,nparams]),s,j)
-        end associate
     end do
 
     if( FinalSize < count(fixed) ) call fail('finalsize is smaller than the protected base point count')
     if( .not. all(ieee_is_finite(sia%jac(:m,:))) ) call fail('Nonfinite energy derivatives')
     
     write(DEV_OUT,'(/,a,i0,a,i0)') '# Parameters = ',n,'  Protected points = ',count(fixed)
-    write(DEV_OUT,'(a,i0)') '# Base restraint count = ',baseline
+    write(DEV_OUT,'(a,i0)') '# Base points = ',nbase
 
 end subroutine build_rows
 
 ! ==============================================================================
 ! subroutine design_spectrum
+! Form weighted block rows for global point ids with weights w and return their SVD in fit.
 ! ==============================================================================
 
 subroutine design_spectrum(ids,w,block,fit)
@@ -208,25 +195,42 @@ subroutine design_spectrum(ids,w,block,fit)
     type(SIA_BLOCK),intent(out)     :: block(1)
     type(SIA_SPECTRUM),intent(out)  :: fit
     ! -------------------------------------------
-    integer                         :: p,k,info
-    real(DEVDP)                     :: avg,total
+    integer                         :: j,k,g,info
+    integer                         :: group(size(ids)),anchor(nsets)
+    real(DEVDP)                     :: avg(nsets),total(nsets)
     ! --------------------------------------------------------------------------
 
-    total = sum(w)
     block(1)%rows = sia%jac(ids,:)
-    p = maxloc(w,dim=1)
-    do k=1,n
-        associate(col => block(1)%rows(:,k))
-            if( EnergyMode == 'centered' ) then
-                ! Shift first so constant sensitivities cancel exactly.
-                col = col-col(p)
-                avg = dot_product(w,col)/total
-                col = col-avg
-            end if
-            col = col*sqrt(w)
-        end associate
-    end do
+    if( ReferenceMode /= REF_EXPLICIT ) then
+        ! Anchor each offset at an observed row so constant columns cancel exactly.
+        group = offset_group(ids)
+        anchor = 0
+        total = 0.0d0
+        do j=1,size(ids)
+            g = group(j)
+            if( anchor(g) == 0 ) anchor(g) = j
+            if( w(j) > w(anchor(g)) ) anchor(g) = j
+            total(g) = total(g)+w(j)
+        end do
 
+        ! Recompute weighted offsets for the current subset, including trial designs.
+        do k=1,n
+            associate(col => block(1)%rows(:,k))
+                col = col-col(anchor(group))
+                avg = 0.0d0
+                do j=1,size(ids)
+                    g = group(j)
+                    avg(g) = avg(g)+w(j)*col(j)
+                end do
+                where( total > 0.0d0 ) avg = avg/total
+                col = col-avg(group)
+            end associate
+        end do
+    end if
+
+    do k=1,n
+        block(1)%rows(:,k) = block(1)%rows(:,k)*sqrt(w)
+    end do
     call ffdev_sia_spectrum(block,fit,info)
     if( info /= 0 ) call fail('Energy SVD failed')
 
@@ -234,12 +238,13 @@ end subroutine design_spectrum
 
 ! ==============================================================================
 ! subroutine report_base
+! Report the first SET using full_block and full when possible. Return its minimum
+! singular value base_min, total base_weight and parameter deviations sd.
 ! ==============================================================================
 
-subroutine report_base(s,full_block,full,base_min,base_weight,sd)
+subroutine report_base(full_block,full,base_min,base_weight,sd)
 
     implicit none
-    integer,intent(in)              :: s
     type(SIA_BLOCK),intent(in)      :: full_block
     type(SIA_SPECTRUM),intent(in)   :: full
     real(DEVDP),intent(out)         :: base_min,base_weight
@@ -253,13 +258,13 @@ subroutine report_base(s,full_block,full,base_min,base_weight,sd)
 
     base_weight = 0.0d0
     base_min = 0.0d0
-    ids = pack(active,sets(s)%geo(:m)%nrst == baseline .and. weights > 0.0d0)
+    ids = pack(active(:nbase),weights(:nbase) > 0.0d0)
     if( size(ids) == 0 ) then
         write(DEV_OUT,'(a)') '# Base SIA unavailable. No base geometries with positive weight.'
         return
     end if
 
-    ! Center the original base independently of the perturbed geometries.
+    ! Evaluate the original base independently of the remaining SETs.
     base_weight = sum(weights(ids))
     report%ids = sia%ids
     report%nrows = size(ids)
@@ -273,7 +278,7 @@ subroutine report_base(s,full_block,full,base_min,base_weight,sd)
         call move_alloc(base%sd,sd)
         if( base%rank == n ) base_min = base%sigma(n)
     end if
-    call ffdev_sia_report(report,'Base energy ('//trim(EnergyMode)//')',base_weight)
+    call ffdev_sia_report(report,'Base energy ('//trim(REF_NAMES(ReferenceMode))//')',base_weight)
 
 end subroutine report_base
 
@@ -360,17 +365,16 @@ end subroutine report_comparison
 
 ! ==============================================================================
 ! subroutine reduce
+! Reduce the global design to FinalSize and report each requested batch.
 ! ==============================================================================
 
-subroutine reduce(s)
+subroutine reduce()
 
     implicit none
-    integer,intent(in)          :: s
-    ! -------------------------------------------
     type(SIA_TYPE)              :: selected
     real(DEVDP),allocatable     :: base_sd(:)
     real(DEVDP)                 :: base_weight,base_ism(n),values(4,n)
-    integer                     :: order,nbase
+    integer                     :: order
     integer,allocatable         :: counts(:)
     character(24),allocatable   :: labels(:)
     type(SIA_BLOCK)             :: block(1)
@@ -383,21 +387,17 @@ subroutine reduce(s)
     character(*),parameter      :: file_captions = '(a,1x,a5,6(1x,a16),*(1x,a6))'
     ! --------------------------------------------------------------------------
 
-    allocate(counts(0:maxval(sets(s)%geo(:m)%nrst)-baseline))
+    ! Keep the same restraint columns throughout reduction.
+    lowest = minval(restraints)
+    allocate(counts(0:maxval(restraints)-lowest))
     allocate(labels(0:ubound(counts,1)))
     counts = 0
     do j=1,m
-        order = sets(s)%geo(j)%nrst-baseline
+        order = restraints(j)-lowest
         counts(order) = counts(order)+1
     end do
-
-    nbase = counts(0)
-    labels(0) = 'Base'
-    if( ubound(labels,1) >= 1 ) labels(1) = 'Single'
-    if( ubound(labels,1) >= 2 ) labels(2) = 'Double'
-    if( ubound(labels,1) >= 3 ) labels(3) = 'Triple'
-    do k=4,ubound(labels,1)
-        write(labels(k),'(a,i0)') 'Pert',k
+    do k=0,ubound(labels,1)
+        write(labels(k),'(a,i0)') 'R',lowest+k
     end do
 
     goal = m
@@ -407,7 +407,7 @@ subroutine reduce(s)
         if( total <= 0 ) call fail('Selected points have zero total weight')
         call design_spectrum(active(:m),w,block,fit)
         if( m == size(active) ) then
-            call report_base(s,block(1),fit,base_min,base_weight,base_sd)
+            call report_base(block(1),fit,base_min,base_weight,base_sd)
             base_ism = 0.0d0
             if( allocated(base_sd) ) then
                 where( base_sd > 0.0d0 ) base_ism = 1.0d0/(base_sd*sqrt(base_weight))
@@ -466,9 +466,9 @@ subroutine reduce(s)
 
         select case(Design)
             case('d-optimal')
-                call reduce_d_optimal(s,counts,goal,w,total,block(1),fit)
+                call reduce_d_optimal(counts,goal,w,block(1),fit)
             case('e-optimal')
-                call reduce_e_optimal(s,counts,w,total,block(1),fit)
+                call reduce_e_optimal(counts,w,total,block(1),fit)
         end select
     end do
 
@@ -480,7 +480,7 @@ subroutine reduce(s)
     else
         selected%jac = block(1)%rows(pack([(j,j=1,m)],w > 0.0d0),:)
     end if
-    call ffdev_sia_report(selected,'Selected energy ('//trim(EnergyMode)//')',total)
+    call ffdev_sia_report(selected,'Selected energy ('//trim(REF_NAMES(ReferenceMode))//')',total)
 
     if( allocated(base_sd) ) call report_comparison(base_ism,values(3,:),values(4,:))
 
@@ -488,18 +488,19 @@ end subroutine reduce
 
 ! ==============================================================================
 ! subroutine remove_point
+! Remove active position p and decrement its restraint bin in counts.
 ! ==============================================================================
 
-subroutine remove_point(s,counts,p)
+subroutine remove_point(counts,p)
 
     implicit none
-    integer,intent(in)          :: s,p
+    integer,intent(in)          :: p
     integer,intent(inout)       :: counts(0:)
     ! -------------------------------------------
     integer                     :: order
     ! --------------------------------------------------------------------------
 
-    order = sets(s)%geo(active(p))%nrst-baseline
+    order = restraints(active(p))-lowest
     counts(order) = counts(order)-1
     active(p) = active(m)
     m = m-1
@@ -507,19 +508,43 @@ subroutine remove_point(s,counts,p)
 end subroutine remove_point
 
 ! ==============================================================================
-! subroutine reduce_d_optimal
+! function group_weights
+! Return the total retained weight per offset group for weights w in active order.
 ! ==============================================================================
 
-subroutine reduce_d_optimal(s,counts,goal,w,total,block,fit)
+function group_weights(w) result(total)
 
     implicit none
-    integer,intent(in)              :: s,goal
+    real(DEVDP),intent(in) :: w(:)
+    ! -------------------------------------------
+    real(DEVDP)            :: total(nsets)
+    integer                :: j,g
+    ! --------------------------------------------------------------------------
+
+    total = 0.0d0
+    do j=1,size(w)
+        g = offset_group(active(j))
+        total(g) = total(g)+w(j)
+    end do
+
+end function group_weights
+
+! ==============================================================================
+! subroutine reduce_d_optimal
+! Use block and its SVD fit to reduce toward goal, updating counts and active weights w.
+! ==============================================================================
+
+subroutine reduce_d_optimal(counts,goal,w,block,fit)
+
+    implicit none
+    integer,intent(in)              :: goal
     integer,intent(inout)           :: counts(0:)
-    real(DEVDP),intent(inout)       :: w(:),total
+    real(DEVDP),intent(inout)       :: w(:)
     type(SIA_BLOCK),intent(in)      :: block
     type(SIA_SPECTRUM),intent(in)   :: fit
     ! -------------------------------------------
-    integer                         :: r,k,j,p
+    integer                         :: r,k,j,p,g,removed_group
+    real(DEVDP)                     :: total(nsets)
     real(DEVDP)                     :: h,t,removed,shift
     real(DEVDP),allocatable         :: factor(:),u(:,:),score(:),v(:)
     logical                         :: centered
@@ -527,7 +552,8 @@ subroutine reduce_d_optimal(s,counts,goal,w,total,block,fit)
     ! --------------------------------------------------------------------------
 
     r = fit%rank
-    centered = EnergyMode == 'centered'
+    centered = ReferenceMode /= REF_EXPLICIT
+    total = group_weights(w)
     allocate(factor(m),score(m))
     factor = 1
 
@@ -543,7 +569,11 @@ subroutine reduce_d_optimal(s,counts,goal,w,total,block,fit)
     do while( m > goal )
         ! Refitting the offset increases the rank-one loss by W/(W-w_p).
         if( centered ) then
-            where( w(:m) < total ) factor(:m) = total/(total-w(:m))
+            factor = 1.0d0
+            do j=1,m
+                g = offset_group(active(j))
+                if( w(j) < total(g) ) factor(j) = total(g)/(total(g)-w(j))
+            end do
             score(:m) = score(:m)*factor(:m)
         end if
         where( w(:m) == 0 ) score(:m) = -1
@@ -560,24 +590,26 @@ subroutine reduce_d_optimal(s,counts,goal,w,total,block,fit)
             p = maxloc(score(:m)*factor(:m),dim=1,mask=free(:m))
         end if
 
+        removed_group = offset_group(active(p))
         removed = w(p)
         v = u(p,:)*sqrt(factor(p))
         score(p) = score(m)
         w(p) = w(m)
         free(p) = free(m)
         u(p,:) = u(m,:)
-        call remove_point(s,counts,p)
+        call remove_point(counts,p)
         if( m == goal .or. h >= 1-sqrt(epsilon(h)) ) exit
 
         ! Shift to the new weighted mean before applying (I - v v^T)^(-1/2).
         if( centered ) then
-            if( removed >= total ) exit
-            shift = sqrt(removed/total)/sqrt(total-removed)
-            total = total-removed
+            g = removed_group
+            if( removed >= total(g) ) exit
+            shift = sqrt(removed/total(g))/sqrt(total(g)-removed)
+            total(g) = total(g)-removed
         end if
         t = sqrt(1-max(h,0.0d0))
         do j=1,m
-            if( centered ) u(j,:) = u(j,:)+v*(sqrt(w(j))*shift)
+            if( centered .and. offset_group(active(j)) == removed_group ) u(j,:) = u(j,:)+v*(sqrt(w(j))*shift)
             h = dot_product(u(j,:),v)/t
             u(j,:) = u(j,:)+v*(h/(1+t))
             if( centered ) then
@@ -592,12 +624,12 @@ end subroutine reduce_d_optimal
 
 ! ==============================================================================
 ! subroutine reduce_e_optimal
+! Remove one point using block, its SVD fit, weights w and their total. Update counts.
 ! ==============================================================================
 
-subroutine reduce_e_optimal(s,counts,w,total,block,fit)
+subroutine reduce_e_optimal(counts,w,total,block,fit)
 
     implicit none
-    integer,intent(in)              :: s
     integer,intent(inout)           :: counts(0:)
     real(DEVDP),intent(in)          :: w(:),total
     type(SIA_BLOCK),intent(in)      :: block
@@ -606,7 +638,7 @@ subroutine reduce_e_optimal(s,counts,w,total,block,fit)
     integer                         :: r,j,p,best_rank,trial_rank
     real(DEVDP),allocatable         :: ratio(:),loss(:),projection(:)
     real(DEVDP)                     :: lo,hi,mid,h,weak,best,volume,best_volume,tol
-    real(DEVDP)                     :: cutoff,logdet
+    real(DEVDP)                     :: cutoff,logdet,group_total(nsets),mass
     type(SIA_BLOCK)                 :: trial(1)
     type(SIA_SPECTRUM)              :: spectrum
     ! --------------------------------------------------------------------------
@@ -614,6 +646,7 @@ subroutine reduce_e_optimal(s,counts,w,total,block,fit)
     ! Rebuild the SVD after each deletion, independently of reporting frequency.
     r = fit%rank
     p = 0
+    group_total = group_weights(w)
     best_rank = -1
     best = 0
     best_volume = 0
@@ -637,7 +670,9 @@ subroutine reduce_e_optimal(s,counts,w,total,block,fit)
 
         projection = matmul(fit%vt(:r,:),block%rows(j,:))
         loss = (projection/fit%sigma(:r))**2
-        if( EnergyMode == 'centered' ) loss = loss*(total/(total-w(j)))
+        ! A singleton offset group has a zero centered row and no refit cost.
+        mass = group_total(offset_group(active(j)))
+        if( ReferenceMode /= REF_EXPLICIT .and. mass > w(j) ) loss = loss*(mass/(mass-w(j)))
         h = sum(loss)
         if( 1-h <= cutoff ) then
             ! Near unit leverage, subtraction can obscure the remaining rank.
@@ -684,7 +719,7 @@ subroutine reduce_e_optimal(s,counts,w,total,block,fit)
         best_volume = volume
     end do
     if( p == 0 ) call fail('No removable point leaves positive total weight')
-    call remove_point(s,counts,p)
+    call remove_point(counts,p)
 
 end subroutine reduce_e_optimal
 
@@ -733,13 +768,12 @@ end function point_path
 
 ! ==============================================================================
 ! subroutine save_points
+! Copy selected records in original SET and geometry order.
 ! ==============================================================================
 
-subroutine save_points(s)
+subroutine save_points()
 
     implicit none
-    integer                     :: s
-    ! -------------------------------------------
     integer                     :: j,inp,out,stat,saved
     logical                     :: selected(size(active)),exists
     character(:),allocatable    :: path,buffer,filename
@@ -751,7 +785,7 @@ subroutine save_points(s)
     path = ''
     do j=1,size(active)
         if( .not. selected(j) ) cycle
-        associate(rec => records(s)%point(j))
+        associate(rec => records(sia%source(1,j))%point(sia%source(2,j)))
             if( path /= rec%path ) then
                 if( len(path) > 0 ) close(inp)
                 path = rec%path

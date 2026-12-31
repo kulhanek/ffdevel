@@ -10,7 +10,7 @@ points selected
 metrics metrics.dat
 
 [control]
-energymode centered
+reference group_centered
 finalsize 600
 batchsize 100
 keepbase on
@@ -23,6 +23,9 @@ enable angle_k
 [SET]
 topology sys.stop
 points points-base.pts
+
+[SET]
+topology sys.stop
 points points-singlepert.pts
 points points-doublepert.pts
 ```
@@ -40,14 +43,15 @@ The initial sections belong to the default `{MAIN}` group. Put them before
 | `[files]` | `metrics` | `metrics.dat` | Whitespace-separated numeric table with a `#` header |
 | `[files]` | `parameters` | `parameters.dat` | Per-parameter sensitivity diagnostics at each reported point count |
 | `[control]` | `design` | `d-optimal` | `d-optimal` or `e-optimal` |
-| `[control]` | `energymode` | `auto` | `auto`, `absolute`, `relative`, or `centered` |
+| `[control]` | `reference` | `explicit` | `explicit`, `centered`, or `group_centered` |
 | `[control]` | `finalsize` | `-1` | Number of points to keep, including protected points. Any negative value uses the original base count. Zero is invalid. |
 | `[control]` | `batchsize` | `100` | Positive number of removals between reports |
-| `[control]` | `keepbase` | `off` | Set to `on` to protect all records from files ending in `-base.pts` |
+| `[control]` | `keepbase` | `off` | Set to `on` to protect all points in the first non-reference SET |
 
-With a negative `finalsize`, the target size equals the number of candidate
-geometries with the fewest restraints. Selection still considers all candidates.
-Use `keepbase on` to protect records from files ending in `-base.pts`.
+Selection uses one information matrix and one size budget across all non-reference
+SETs. The first such SET defines the base, regardless of filenames or restraint
+counts. With just one candidate SET, the default keeps every point. To reduce
+that SET, choose a smaller positive `finalsize` and leave `keepbase off`.
 
 Use a dedicated output directory separate from the inputs. The utility
 creates missing directories and writes one record per file in input order,
@@ -59,10 +63,10 @@ filenames are left alone.
 The metrics file and console
 include the initial and final counts. Use `batchsize 1` for every count.
 To explore the curve, run down to the smallest feasible count, then rerun
-with the desired `finalsize`, the same batch size and energy mode.
+with the desired `finalsize`, the same batch size and reference mode.
 
-* Supply one candidate `[SET]` with any mixture of `point` and `points` entries.
-  Standard TARGETS reference sets may precede it. References are fixed and
+* Supply one or more candidate `[SET]` with any mixture of `point` and `points` entries.
+  Standard TARGETS reference sets may precede them. References are fixed and
   excluded from the count and output. Use newline-terminated point files.
   Records are copied in input order, including energies and restraints.
   Reapply any external control-file weights separately when reusing the result.
@@ -73,8 +77,8 @@ with the desired `finalsize`, the same batch size and energy mode.
 ## Base and selected energy SIA
 
 Before the first removal, the console reports the energy sensitivity and
-identifiability analysis for the original minimum-restraint geometries.
-The report uses the chosen energy mode and scales each derivative row by
+identifiability analysis for the original base SET.
+The report uses the chosen reference mode and scales each derivative row by
 `sqrt(weight / sum of base weights)`, as in the energy penalty for unscaled
 energy differences. Zero-weight geometries contribute no information.
 In centered mode each design uses its own weighted mean.
@@ -142,33 +146,26 @@ when no base geometry has positive weight.
 ## Selection and metrics
 
 The console and metrics file report `Points`, `Rank`, `SigmaMin`, `Condition`,
-`LogDet`, `R_E`, `Eta_E` and `Eta_W`, followed by the remaining counts by perturbation
-order (`Base`, `Single`, `Double`, `Triple`, `Pert4` and so on through the
-highest input order). These counts sum to `Points`. The metrics file adds
-column numbers between the captions and separator. It writes `Points` and
-perturbation counts as six-column integers, `Rank` as a five-column integer,
-and the remaining values in 16-column scientific notation.
+`LogDet`, `R_E`, `Eta_E` and `Eta_W`, followed by the remaining counts by number
+of restraints. For example, `R4` counts all geometries with four restraints.
+Columns span the original minimum through maximum and remain visible when
+empty. Their counts sum to `Points`. The metrics file adds column numbers
+between the captions and separator.
 
-The smallest restraint count in the original candidate set defines the base
-order. For example, with four base restraints, a geometry with six restraints
-counts as a double perturbation. Include base geometries to obtain absolute
-orders. The baseline stays fixed during reduction. This classification uses
-the geometry data even for mixed files. The `keepbase` option continues to
-protect records by filename.
+Choose the energy reference with `reference` in `[control]`, as in the
+energy penalty. This replaces the former `energymode` key.
 
-Each row starts with the analytical energy derivatives at the input geometry.
-Choose how to handle the energy offset with `energymode` in `[control]`.
+* `explicit` subtracts the sum of each SET’s linked reference derivatives
+  from its analytical energy derivatives. To include every candidate SET,
+  siapoints uses raw derivatives for SETs without linked references.
+* `centered` subtracts a separate weighted mean derivative for each SET.
+  Any constant reference contribution cancels within that SET.
+* `group_centered` first applies the explicit references, then subtracts
+  one weighted mean across all retained points.
 
-* `auto` uses `relative` when the candidate set links references and
-  `absolute` otherwise.
-* `absolute` uses the candidate derivatives directly, even with linked references.
-* `relative` requires the candidate set to name at least one loaded reference
-  set in `references`. The sum of the fixed reference geometries’ derivatives
-  is subtracted from every candidate row.
-* `centered` requires exactly one loaded set. It eliminates a common unknown
-  energy offset by subtracting the weighted mean derivative of the retained
-  geometries. Selection updates the mean after every removal, even within
-  a reporting batch.
+Selection refits the affected mean after each removal, including within a
+reporting batch. A SET with only one positive-weight point contributes no
+information under `centered`.
 
 Rows are then scaled by the square root of the TARGETSET weight.
 Target energy values are unnecessary for the derivative itself.
@@ -214,7 +211,7 @@ Eta_W = (sigma_min(current)^2 / W) / (sigma_min(base)^2 / W_base)
 
 Both matrices use the configured observation weights. `Eta_E` counts zero-weight
 points. They contribute no weight to `Eta_W`. The reference contains all original
-geometries in the minimum-restraint class, even if filtering later removes
+geometries in the first non-reference SET, even if filtering later removes
 some of them. In centered mode each set uses its own weighted mean.
 Values above one indicate more information in the weakest direction per
 point or per unit of weight than the base design provides. A rank-deficient base gives

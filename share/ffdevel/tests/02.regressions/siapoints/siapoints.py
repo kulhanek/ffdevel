@@ -16,7 +16,7 @@ def select(count, batch, protect=True, mode=None, report=None, design=None):
     output = work / "results/subset"
     metrics = work / "curve.dat"
     # Reuse both paths to check that each run replaces previous results.
-    energy = f"energymode {mode}\n" if mode else ""
+    energy = f"reference {mode}\n" if mode else ""
     strategy = f"design {design}\n" if design else ""
     (work / "scan.in").write_text(
         "[files]\npoints results/subset\nmetrics curve.dat\nparameters params.dat\n"
@@ -54,7 +54,7 @@ def select(count, batch, protect=True, mode=None, report=None, design=None):
     console = log.splitlines()
     start = console.index("# Training Set Reduction") + 1
     headings = lines[0].split()
-    assert headings[:10] == "# Points Rank SigmaMin Condition LogDet R_E Eta_E Eta_W Base".split()
+    assert headings[:9] == "# Points Rank SigmaMin Condition LogDet R_E Eta_E Eta_W".split()
     assert console[start].split() == headings
     assert lines[1].split() == ["#"] + list(map(str, range(1, len(headings))))
     assert lines[2] == "# ------ -----" + " ----------------"*6 + " ------"*(len(headings)-9)
@@ -85,7 +85,7 @@ def select(count, batch, protect=True, mode=None, report=None, design=None):
     assert all(sum(map(int, row[8:])) == int(row[0]) for row in rows)
     files = sorted(output.glob("*.pts"))
     if count < 0:
-        count = int(rows[0][8])
+        count = int(rows[-1][0])
     assert [f.name for f in files] == [f"siapoints-{i:06d}.pts" for i in range(1, count + 1)]
     assert all(len(records(f)) == 1 for f in files)
     return b"".join(f.read_bytes() for f in files), rows
@@ -100,7 +100,9 @@ with tempfile.TemporaryDirectory() as tmp:
     (work / "scan-base.pts").write_bytes(base)
     stream = work / "scan.pts"
     stream.write_bytes(b"".join(points))
-    targets = "{TARGETS}\n[SET]\ntopology sys.stop\npoints scan-base.pts\npoints scan.pts\n"
+    section = "[SET]\ntopology sys.stop\n"
+    base_set = section + "points scan-base.pts\n"
+    targets = "{TARGETS}\n" + base_set + section + "points scan.pts\n"
     (work / "default.in").write_text("[control]\nfinalsize 1\n" + targets)
     subprocess.check_output([exe, "default.in"], cwd=work)
     assert not (work / "fort.456").exists()
@@ -121,7 +123,7 @@ with tempfile.TemporaryDirectory() as tmp:
     unrelated.write_text("keep")
     report = []
     subset, metrics = select(6, 5, report=report)
-    assert select(6, 5, mode="auto") == select(6, 5, mode="absolute") == (subset, metrics)
+    assert select(6, 5, mode="explicit") == (subset, metrics)
     assert unrelated.read_text() == "keep"
     assert [int(row[0]) for row in metrics] == [21, 16, 11, 6]
     assert [row[8:] for row in metrics] == [["2", str(n)] for n in (19, 14, 9, 4)]
@@ -141,9 +143,26 @@ with tempfile.TemporaryDirectory() as tmp:
     assert select(6, 1)[0] == subset
     assert select(2, 5)[0] == base
 
+    # The first SET wins even when the later file has fewer restraints and a base suffix.
+    targets = "{TARGETS}\n" + section + "points scan.pts\n" + base_set
+    assert select(-1, 5)[0] == stream.read_bytes()
+    targets = original
+
+    # Splitting a scan preserves pooled offsets, but changes within-SET offsets.
+    pooled = select(8, 5, False, "group_centered")
+    separate = select(8, 5, False, "centered")
+    (work / "tail.pts").write_bytes(b"".join(points[9:]))
+    stream.write_bytes(b"".join(points[:9]))
+    targets += section + "points tail.pts\n"
+    assert select(8, 5, False, "group_centered") == pooled
+    split = select(8, 5, False, "centered")
+    assert split[1][0][2] != separate[1][0][2]
+    assert select(8, 1, False, "centered")[0] == split[0]
+    targets = original
+
     # Compare one greedy step with exhaustive leave-one-out SVDs.
     original = targets
-    for mode, weight in [("absolute", 1), ("centered", 3)]:
+    for mode, weight in [("explicit", 1), ("centered", 3), ("group_centered", 3)]:
         targets = original.replace("points scan.pts", f"points scan.pts {weight}")
         stream.write_bytes(b"".join(points))
         chosen, _ = select(20, 1, mode=mode, design="d-optimal")
@@ -182,36 +201,45 @@ with tempfile.TemporaryDirectory() as tmp:
     reference = "[SET]\nname ref\nisreference on\ntopology sys.stop\npoint ref.pts\n"
     original = targets
     with_ref = targets.replace("{TARGETS}\n", "{TARGETS}\n" + reference)
-    for mode, config in [("relative", original), ("relative", with_ref),
-                         ("centered", with_ref), ("invalid", original)]:
-        (work / "bad.in").write_text(f"[control]\nfinalsize 1\nenergymode {mode}\n" + config)
-        result = subprocess.run([exe, "bad.in"], cwd=work, capture_output=True, text=True)
-        assert result.returncode and "energymode" in result.stdout + result.stderr
+    (work / "bad.in").write_text("[control]\nreference invalid\n" + original)
+    result = subprocess.run([exe, "bad.in"], cwd=work, capture_output=True, text=True)
+    assert result.returncode and "reference" in result.stdout + result.stderr
     targets = with_ref + "references ref\n"
-    assert select(6, 5, mode="relative") == select(6, 5, mode="auto") == select(6, 5)
-    assert select(6, 5, mode="absolute") == (subset, metrics)
+    assert select(6, 5, mode="explicit") == select(6, 5)
+    assert select(6, 5)[1] != metrics
+    assert select(6, 5, mode="centered")[0] == centered
+    assert select(2, 5)[0] == base
     # For two equal weights, centered rows are +/- half the difference.
     stream.write_bytes(points[1])
-    targets = targets.replace("points scan-base.pts\n", "")
-    _, relative = select(1, 1, mode="relative")
+    targets = targets.replace(base_set, "")
+    _, relative = select(1, 1, mode="explicit")
     stream.write_bytes(points[0] + points[1])
-    targets = original.replace("points scan-base.pts\n", "")
+    targets = original.replace(base_set, "")
     _, centered_rows = select(2, 1, mode="centered")
     assert math.isnan(float(relative[0][5]))
     assert relative[0][1] == centered_rows[0][1] == "1"
+    targets = original
+
+    # Two singleton SETs have no within-SET contrast but one pooled contrast.
+    stream.write_bytes(points[1])
+    targets = "{TARGETS}\n" + section + "point ref.pts\n" + section + "points scan.pts\n"
+    assert select(2, 1, mode="centered")[1][0][1] == "0"
+    assert select(2, 1, mode="group_centered")[1] == centered_rows
+    for design in ("d-optimal", "e-optimal"):
+        assert select(1, 1, mode="centered", design=design)[0] == points[0]
     targets = original
 
     # Mix all orders in one file and check that empty classes remain visible.
     doubles = records(data / "points-doublepert.pts")[:3]
     stream.write_bytes(b"".join(doubles + points))
     _, rows = select(2, 4)
-    assert (work / "curve.dat").read_text().splitlines()[0].split()[-3:] == ["Base", "Single", "Double"]
+    assert (work / "curve.dat").read_text().splitlines()[0].split()[-3:] == ["R4", "R5", "R6"]
     assert rows[0][8:] == ["2", "19", "3"]
     assert rows[-1][8:] == ["2", "0", "0"]
 
-    targets = original.replace("points scan-base.pts\n", "")
+    targets = original.replace(base_set, "")
     stream.write_bytes(base + b"".join(doubles + points))
-    assert select(-1, 4) == select(2, 4)
+    assert select(-1, 4) == select(24, 4)
 
     # Compare each design to an independently centered, fixed base set.
     full_base = records(data / "points-base.pts")[:16]
@@ -299,7 +327,7 @@ with tempfile.TemporaryDirectory() as tmp:
         total_weight = int(row[8]) + 3*int(row[9])
         assert math.isclose(float(row[6]), ratio*16/int(row[0]), rel_tol=3e-9)
         assert math.isclose(float(row[7]), ratio*16/total_weight, rel_tol=3e-9)
-    targets = original.replace("points scan.pts\n", "")
+    targets = original.replace(section + "points scan.pts\n", "")
     report = []
     _, rows = select(1, 5, False, "centered", report)
     assert float(rows[0][6]) == 1

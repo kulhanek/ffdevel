@@ -27,10 +27,10 @@ use ffdev_errors_dat
 private :: prepare_energy_sets, center_energy_rows
 private :: energy_observation, energy_sia, collect_energy_set, evaluate_energy, absolute_residual
 
-integer,parameter,private          :: REF_EXPLICIT = 0
-integer,parameter,private          :: REF_CENTERED = 1
-integer,parameter,private          :: REF_GROUP_CENTERED = 2
-character(len=14),parameter,private :: REF_NAMES(0:2) = [character(14) :: 'explicit', 'centered', 'group_centered']
+integer,parameter,public          :: REF_EXPLICIT = 0
+integer,parameter,public          :: REF_CENTERED = 1
+integer,parameter,public          :: REF_GROUP_CENTERED = 2
+character(len=14),parameter,public :: REF_NAMES(0:2) = [character(14) :: 'explicit', 'centered', 'group_centered']
 
 type, private :: ENERGY_SET
     logical                  :: selected

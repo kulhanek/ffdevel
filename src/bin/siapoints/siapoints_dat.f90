@@ -18,6 +18,7 @@
 module ffdev_siapoints_dat
 
 use ffdev_sizes, only: MAX_PATH
+use ffdev_err_energy, only: REF_EXPLICIT,REF_CENTERED,REF_GROUP_CENTERED,REF_NAMES
 implicit none
 
 ! ------------------------------------------------------------------------------
@@ -30,7 +31,7 @@ character(MAX_PATH) :: ParametersName   = 'parameters.dat'
 
 !=== [control] =================================================================
 
-character(MAX_PATH) :: EnergyMode   = 'auto'        ! auto, absolute, centered, relative
+integer             :: ReferenceMode = REF_EXPLICIT
 character(MAX_PATH) :: Design       = 'd-optimal'   ! d-optimal or e-optimal
 integer             :: FinalSize    = -1            ! < 0 == base points
 integer             :: BatchSize    = 100
