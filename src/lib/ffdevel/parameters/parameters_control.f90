@@ -264,9 +264,6 @@ subroutine ffdev_parameters_ctrl_files(fin)
 
     write(DEV_OUT,'(/,a)') '=== [files] ===================================================================='
 
-    ! input file cannot be setup here
-    ! the correct parameter data can be loaded only after parameters are properly setup
-
     if(.not. prmfile_open_section(fin,'files')) then
         write (DEV_OUT,25) trim(OutParamFileName)
         write (DEV_OUT,35) trim(OutAmberPrmsFileName)
@@ -303,9 +300,13 @@ subroutine ffdev_parameters_ctrl_files(fin)
 
 end subroutine ffdev_parameters_ctrl_files
 
-!===============================================================================
-!-------------------------------------------------------------------------------
-!===============================================================================
+! ==============================================================================
+! subroutine ffdev_parameters_ctrl_files_exec
+!
+! Validate the FFMANIP files section and export global or AMBER parameters.
+! fin  - control file positioned in the current group
+! exec - write files when true, otherwise only validate the commands
+! ==============================================================================
 
 subroutine ffdev_parameters_ctrl_files_exec(fin,exec)
 
@@ -315,13 +316,12 @@ subroutine ffdev_parameters_ctrl_files_exec(fin,exec)
     use ffdev_utils
 
     implicit none
-    type(PRMFILE_TYPE)      :: fin
-    logical                 :: exec
+    type(PRMFILE_TYPE),intent(inout) :: fin
+    logical,intent(in)               :: exec
     ! ---------------------------------------------
     logical                 :: rst
     character(MAX_PATH)     :: key
     character(MAX_PATH)     :: name
-    integer                 :: loaded,ignored
     ! -----------------------------------------------------------------------------
 
     if(.not. prmfile_open_section(fin,'files')) then
@@ -330,23 +330,14 @@ subroutine ffdev_parameters_ctrl_files_exec(fin,exec)
 
     write(DEV_OUT,'(/,a)') '=== [files] ===================================================================='
 
-    loaded = 0
-    ignored = 0
-
+    ! Reject obsolete input even during the validation pass.
     rst = prmfile_first_line(fin)
     do while( rst )
         rst = prmfile_get_field_on_line(fin,key)
         select case(trim(key))
             case('load')
-                rst = prmfile_get_field_on_line(fin,name)
-                if( .not. rst ) then
-                    call ffdev_utils_exit(DEV_ERR,1,'Name of the file with FFDevel parameters to be loaded is not provided!')
-                end if
-                write(DEV_OUT,10) trim(name)
-                if( exec ) then
-                    call ffdev_parameters_load(name,loaded,ignored)
-                    call ffdev_parameters_to_tops
-                end if
+                call ffdev_utils_exit(DEV_ERR,1, &
+                    'Loading global parameters is no longer supported. Use updated input topologies.')
             case('save')
                 rst = prmfile_get_field_on_line(fin,name)
                 if( .not. rst ) then
@@ -361,7 +352,7 @@ subroutine ffdev_parameters_ctrl_files_exec(fin,exec)
                 if( .not. rst ) then
                     call ffdev_utils_exit(DEV_ERR,1,'Name of the file with AMBER parameters to be saved is not provided!')
                 end if
-                write(DEV_OUT,10) trim(name)
+                write(DEV_OUT,20) trim(name)
                 if( exec ) then
                     call ffdev_parameters_save_amber(name)
                 end if
@@ -371,14 +362,8 @@ subroutine ffdev_parameters_ctrl_files_exec(fin,exec)
         rst = prmfile_next_line(fin)
     end do
 
-    write(DEV_OUT,12) loaded
-    write(DEV_OUT,14) ignored
-
-    return
-
-10 format('Load parameters file (load)       = ',a)
-12 format('     Number of loaded parameters  = ',I6)
-14 format('     Number of ignored parameters = ',I6)
+10 format('Save parameters file (save)       = ',a)
+20 format('Save AMBER parameters (amber)     = ',a)
 
 end subroutine ffdev_parameters_ctrl_files_exec
 

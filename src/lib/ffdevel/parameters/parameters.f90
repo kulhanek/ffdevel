@@ -1109,61 +1109,10 @@ subroutine ffdev_parameters_print_charge_stat()
 end subroutine ffdev_parameters_print_charge_stat
 
 ! ==============================================================================
-! subroutine ffdev_parameters_load
-! ==============================================================================
-
-subroutine ffdev_parameters_load(name,loaded,ignored)
-
-    use ffdev_parameters_dat
-    use ffdev_targetset_dat
-    use ffdev_utils
-
-    implicit none
-    character(*)            :: name
-    integer                 :: loaded, ignored
-    ! --------------------------------------------
-    integer                 :: nlp,idx,realm,ti,tj,tk,tl,parmid,pn
-    character(MAX_PATH)     :: tmp
-    character(MAX_TNAME)    :: sti,stj,stk,stl
-    real(DEVDP)             :: value
-    ! --------------------------------------------------------------------------
-
-    call ffdev_utils_open(DEV_PRMS,name,'O')
-
-    read(DEV_PRMS,*) tmp ! skip the first line
-    read(DEV_PRMS,*) tmp, nlp  ! nlp is read but ignored
-    if( trim(tmp) .ne. 'v1' ) then
-        call ffdev_utils_exit(DEV_ERR,1,'Unsupported file format version, it should be v1!')
-    end if
-
-    ! read file by lines
-    do while(.true.)
-        read(DEV_PRMS,*,end=100,err=110) idx, tmp, sti, stj, stk, stl, pn, value
-        realm = ffdev_parameters_get_realmid(tmp)
-        ti = get_common_type_from_name(sti)
-        tj = get_common_type_from_name(stj)
-        tl = get_common_type_from_name(stl)
-        tk = get_common_type_from_name(stk)
-
-        parmid = find_parameter_by_ids(realm,pn,ti,tj,tk,tl)
-        if( parmid .ne. 0 ) then
-            params(parmid)%value = value
-            loaded = loaded + 1
-        else
-            ignored = ignored + 1
-        end if
-    end do
-
-100    close(DEV_PRMS)
-
-    return
-
-110 call ffdev_utils_exit(DEV_ERR,1,'Unable to read data from FFDevel parameter file!')
-
-end subroutine ffdev_parameters_load
-
-! ==============================================================================
 ! subroutine ffdev_parameters_save
+!
+! Write all global parameters in index order using internal units.
+! name - output file for the parameter snapshot
 ! ==============================================================================
 
 subroutine ffdev_parameters_save(name)
@@ -1174,10 +1123,11 @@ subroutine ffdev_parameters_save(name)
     use ffdev_ver
 
     implicit none
-    character(*)            :: name
+    character(*),intent(in) :: name
     ! --------------------------------------------
-    integer                 :: i
+    integer                 :: i,j
     character(MAX_TNAME)    :: sti,stj,stk,stl
+    character(80)           :: comment
     ! --------------------------------------------------------------------------
 
     call ffdev_utils_open(DEV_PRMS,name,'U')
@@ -1185,6 +1135,7 @@ subroutine ffdev_parameters_save(name)
     write(DEV_PRMS,5)  trim(FFDEV_LIBVER)
     write(DEV_PRMS,10) nparams
 
+    ! Resolve type names for the common columns.
     do i=1,nparams
         sti = '--'
         stj = '--'
@@ -1194,15 +1145,27 @@ subroutine ffdev_parameters_save(name)
         if( params(i)%tj .ne. 0 ) stj = types(params(i)%tj)%name
         if( params(i)%tk .ne. 0 ) stk = types(params(i)%tk)%name
         if( params(i)%tl .ne. 0 ) stl = types(params(i)%tl)%name
+
+        ! Referenced sets inherit charges. Report only the set that owns the parameter.
+        comment = ''
+        if( params(i)%realm .eq. REALM_PAC ) then
+            do j=1,nsets
+                if( sets(j)%nrefs .gt. 0 ) cycle
+                if( params(i)%ids(j) .eq. 0 ) cycle
+                write(comment,30) j,params(i)%ids(j)
+                exit
+            end do
+        end if
         write(DEV_PRMS,20) i, ffdev_parameters_get_realm_name(params(i)%realm), &
-                           sti,stj,stk,stl,params(i)%pn, params(i)%value
+                           sti,stj,stk,stl,params(i)%pn,params(i)%value,trim(comment)
     end do
 
     close(DEV_PRMS)
 
   5 format('# parameters created by ffdevel version : ',A66)
- 10 format('v1',1X,I6)
- 20 format(I3,1X,A20,1X,A4,1X,A4,1X,A4,1X,A4,1X,I2,1X,E22.16)
+ 10 format('v1',1X,I0.5)
+ 20 format(I0.5,1X,A20,1X,A4,1X,A4,1X,A4,1X,A4,1X,I2,1X,E22.16,A)
+ 30 format(' # set ',I0,' symmclass ',I0)
 
 end subroutine ffdev_parameters_save
 
