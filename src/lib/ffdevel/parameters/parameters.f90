@@ -639,7 +639,6 @@ end function ffdev_parameters_is_nbtype_used
 ! id, pn
 !  0, z   for REALM_VDW_B0
 
-
 integer function find_parameter(top,id,pn,realm)
 
     use ffdev_parameters_dat
@@ -703,15 +702,15 @@ integer function find_parameter(top,id,pn,realm)
             case(REALM_DIH_V,REALM_DIH_C,REALM_DIH_G,REALM_DIH_SCEE,REALM_DIH_SCNB)
                 if( ((params(i)%ti .eq. ti) .and. (params(i)%tj .eq. tj) .and. &
                      (params(i)%tk .eq. tk) .and. (params(i)%tl .eq. tl)) .or. &
-                    ((params(i)%ti .eq. tl) .and. (params(i)%tj .eq. tj) .and. &
-                     (params(i)%tk .eq. tk) .and. (params(i)%tl .eq. ti)) ) then
+                    ((params(i)%ti .eq. tl) .and. (params(i)%tj .eq. tk) .and. &
+                     (params(i)%tk .eq. tj) .and. (params(i)%tl .eq. ti)) ) then
                         find_parameter = i
                 end if
             case(REALM_IMPR_V,REALM_IMPR_G)
                 if( ((params(i)%ti .eq. ti) .and. (params(i)%tj .eq. tj) .and. &
                      (params(i)%tk .eq. tk) .and. (params(i)%tl .eq. tl)) .or. &
-                    ((params(i)%ti .eq. tl) .and. (params(i)%tj .eq. tj) .and. &
-                     (params(i)%tk .eq. tk) .and. (params(i)%tl .eq. ti)) ) then
+                    ((params(i)%ti .eq. tl) .and. (params(i)%tj .eq. tk) .and. &
+                     (params(i)%tk .eq. tj) .and. (params(i)%tl .eq. ti)) ) then
                         find_parameter = i
                 end if
             case(REALM_VDW_EPS,REALM_VDW_R0)
