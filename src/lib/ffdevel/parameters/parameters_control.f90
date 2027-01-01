@@ -1760,56 +1760,78 @@ subroutine change_dih_realm_pn(realmid,enable,options,nchanged)
 
 end subroutine change_dih_realm_pn
 
-! ------------------------------------------------------------------------------
+! ==============================================================================
+! subroutine change_realm_types
+!
+! Enable or disable independent parameters matching an ordered or reversed tuple.
+! realmid  - parameter realm determining the required number of atom types
+! enable   - requested activation state
+! options  - control line containing the types and optional dihedral periodicity
+! nchanged - running count of selected parameters
+! ==============================================================================
 
 subroutine change_realm_types(realmid,enable,options,nchanged)
 
     use ffdev_parameters
     use ffdev_parameters_dat
     use ffdev_utils
-    use ffdev_targetset_dat
-    use prmfile
 
     implicit none
-    integer         :: realmid
-    logical         :: enable
-    character(*)    :: options
-    integer         :: nchanged
+    integer,intent(in)      :: realmid
+    logical,intent(in)      :: enable
+    character(*),intent(in) :: options
+    integer,intent(inout)   :: nchanged
     ! --------------------------------------------
-    integer         :: i, ti, tj, tk, tl, pn
-    character(80)   :: k1, k2, k3, k4, sti, stj, stk, stl
+    integer                 :: i, j, ti, tj, tk, tl, pn, required, type_ids(4), ios
+    character(80)           :: k1, k2, k3, names(4), extra
     ! --------------------------------------------------------------------------
 
-    ! read types
-    sti = ''
-    stj = ''
-    stk = ''
-    stl = ''
-    ti = 0
-    tj = 0
-    tk = 0
-    tl = 0
+    ! Determine the tuple length independently of atom type lookup.
+    select case(realmid)
+        case(REALM_BOND_R0,REALM_BOND_K,REALM_VDW_EPS,REALM_VDW_R0)
+            required = 2
+        case(REALM_ANGLE_A0,REALM_ANGLE_K)
+            required = 3
+        case default
+            required = 4
+    end select
+
+    ! A missing or unknown name must never shorten the selection.
+    names = ''
+    extra = ''
     pn = 0
+    read(options,*,iostat=ios) k1, k2, k3, names(1:required), extra
+    if( ios .gt. 0 ) call ffdev_utils_exit(DEV_ERR,1,'Invalid atom types in '//trim(options))
+    if( any(names(1:required) .eq. '') ) then
+        call ffdev_utils_exit(DEV_ERR,1,'Missing atom type in '//trim(options))
+    end if
+    if( extra .ne. '' ) then
+        if( (required .ne. 4) .or. (extra .ne. 'pn') ) then
+            call ffdev_utils_exit(DEV_ERR,1,'Unexpected argument in '//trim(options))
+        end if
+        read(options,*,iostat=ios) k1, k2, k3, names, extra, pn
+        if( ios .ne. 0 ) pn = 0
+        if( pn .le. 0 ) then
+            call ffdev_utils_exit(DEV_ERR,1,'Invalid periodicity in '//trim(options))
+        end if
+    end if
 
-    read(options,*,end=555,err=555) k1, k2, k3, sti, stj, stk, stl
-555     do i=1,ntypes
-        if( types(i)%name .eq. sti ) ti = i
-        if( types(i)%name .eq. stj ) tj = i
-        if( types(i)%name .eq. stk ) tk = i
-        if( types(i)%name .eq. stl ) tl = i
+    ! Resolve every supplied name before changing any parameter.
+    type_ids = 0
+    do j=1,required
+        do i=1,ntypes
+            if( types(i)%name .eq. names(j) ) type_ids(j) = i
+        end do
+        if( type_ids(j) .eq. 0 ) then
+            call ffdev_utils_exit(DEV_ERR,1,'Unknown atom type '//trim(names(j))//' in '//trim(options))
+        end if
     end do
+    ti = type_ids(1)
+    tj = type_ids(2)
+    tk = type_ids(3)
+    tl = type_ids(4)
 
-    ! we need at least two types
-    if( (tj .eq. 0) .and. (tk .eq. 0) .and. (tl .eq. 0) ) then
-        call ffdev_utils_exit(DEV_ERR,1,'At least two types are required to be defined for ''types'' option!')
-    end if
-
-    ! if four types, try to read pn
-    if( (ti .ne. 0) .and. (tj .ne. 0) .and. (tk .ne. 0) .and. (tl .ne. 0) ) then
-        read(options,*,end=556,err=556) k1, k2, k3, sti, stj, stk, stl, k4, pn
-556     continue
-    end if
-
+    ! Match only parameters with the requested number of atom types.
     do i=1,nparams
 
         if( (tk .eq. 0) .and. (tl .eq. 0) ) then
@@ -1820,7 +1842,7 @@ subroutine change_realm_types(realmid,enable,options,nchanged)
                         ( (ti .eq. params(i)%tj) .and. (tj .eq. params(i)%ti) ) ) ) cycle
         else if ( tl .eq. 0 ) then
             ! angle
-            if( params(i)%tl .ne. 0 ) continue   ! incompatible parameter
+            if( params(i)%tl .ne. 0 ) cycle   ! incompatible parameter
             if( (params(i)%ti .eq. 0) .or. (params(i)%tj .eq. 0) .or. (params(i)%tk .eq. 0)  ) cycle   ! incompatible parameter
             if( .not. ( ( (ti .eq. params(i)%ti) .and. (tj .eq. params(i)%tj) .and. (tk .eq. params(i)%tk) ) .or. &
                         ( (ti .eq. params(i)%tk) .and. (tj .eq. params(i)%tj) .and. (tk .eq. params(i)%ti) ) ) ) cycle
