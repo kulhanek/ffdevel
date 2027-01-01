@@ -836,13 +836,10 @@ subroutine opt_nlopt
     call nlo_set_stopval(ires,NLoptID,real(0.0,DEVDP))
     call nlo_set_ftol_abs(ires, NLoptID, real(MinErrorChange,DEVDP))
 
-    ! COBYLA can keep shrinking its trust region when a flat objective never
-    ! improves enough to trigger the objective change test.
-    if( NLOpt_XTolRel .gt. 0.0d0 ) then
-        call nlo_set_xtol_rel(ires,NLoptID,NLOpt_XTolRel)
-        if( ires .ne. NLOPT_SUCCESS ) then
-            call ffdev_utils_exit(DEV_ERR,1,'Unable to set NLopt relative parameter tolerance!')
-        end if
+    ! All algorithms use the same positive default unless the control file overrides it.
+    call nlo_set_xtol_rel(ires,NLoptID,NLOpt_XTolRel)
+    if( ires .ne. NLOPT_SUCCESS ) then
+        call ffdev_utils_exit(DEV_ERR,1,'Unable to set NLopt relative parameter tolerance!')
     end if
 
     ! allocate working array

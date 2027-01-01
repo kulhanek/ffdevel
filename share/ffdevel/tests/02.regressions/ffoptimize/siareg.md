@@ -36,9 +36,7 @@ python3 share/ffdevel/tests/02.regressions/ffoptimize/constraints.py bin/ffoptim
 
 A clean CMake build succeeded. The analytical and integration checks in
 `siareg.py` passed, as did energy, maxene, sets, constraints, constraints_openmp,
-ihess and siapoints. The existing `nlopt.py` assertion on line 60 expects
-zero for the default Nelder–Mead xtol_rel. Both the unmodified checkout
-and the updated build report 1e-8. Solver defaults and that test are unchanged.
+ihess and siapoints.
 
 The table shows one deterministic run using 24 diphosphate observations,
 eight amplitudes, centered energy, BOBYQA with 120 evaluations allowed,

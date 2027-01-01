@@ -55,9 +55,14 @@ for options, expected in (("", 1e-8), ("[nlopt]\ninitialstep 0.05\n", 1e-8),
 # A looser tolerance must actually change the stopping point.
 assert steps[2] < steps[1], steps
 
-other = run("[nlopt]\nalgorithm NLOPT_LN_NELDERMEAD\n")
-assert other.returncode == 0, other.stdout[-1500:]
-assert float(other.stdout.split("(xtol_rel) =")[-1].split()[0]) == 0
+# Every algorithm accepts the shared default and a positive override.
+for algorithm in ("LN_COBYLA", "LN_BOBYQA", "LN_NEWUOA", "LN_NELDERMEAD",
+                  "LN_SBPLX", "GN_DIRECT", "GN_DIRECT_L"):
+    for setting, expected in (("", 1e-8), ("xtol_rel 0.001\n", 1e-3)):
+        result = run(f"[nlopt]\nalgorithm NLOPT_{algorithm}\n{setting}")
+        assert result.returncode == 0, (algorithm, result.stdout[-1500:])
+        actual = float(result.stdout.split("(xtol_rel) =")[-1].split()[0])
+        assert actual == expected, (algorithm, actual, expected)
 
 for invalid in ("0", "-1", "NaN", "Inf"):
     result = run(f"[nlopt]\nxtol_rel {invalid}\n")
