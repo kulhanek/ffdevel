@@ -47,3 +47,48 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert not separator, row
         # The last of the 17 symmetry classes is fixed by the total charge.
         assert charges == [f"set {i} symmclass {j}" for i in range(1, count + 1) for j in range(1, 17)]
+
+    # Only bond parameters change, so all AMBER self pairs must retain their input values.
+    expected = {"CT": (1.908, 0.1094), "H1": (1.387, 0.0157), "O2": (1.6612, 0.21),
+                "OS": (1.6837, 0.17), "P": (2.1, 0.2)}
+    (work / "targets").write_text("{TARGETS}\n[SET]\ntopology sys.stop\npoints points\n")
+    for mode in ("like-only", "all"):
+        (work / "ctrl").write_text(f"""{{FFPARAMS}}
+[control]
+seed 22
+nb_params {mode}
+[files]
+only_active off
+amber {mode}-final.frcmod
+{{FFERROR}}
+[bonds]
+enabled on
+{{FFMANIP}}
+[files]
+amber {mode}-initial.frcmod
+{{FFEVAL}}
+[parameters]
+enable bond_k
+{{FFMANIP}}
+[files]
+amber {mode}-evaluated.frcmod
+{{FFOPT}}
+[parameters]
+enable bond_k
+[optgeo]
+enabled off
+[minimize]
+method nlopt
+nsteps 5
+{{FFMANIP}}
+[files]
+amber {mode}-optimized.frcmod
+""")
+        proc = subprocess.run([root / "bin/ffoptimize", "targets", "ctrl"], cwd=work, env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        assert proc.returncode == 0, proc.stdout[-1500:]
+        for stage in ("initial", "evaluated", "optimized", "final"):
+            amber = (work / f"{mode}-{stage}.frcmod").read_text()
+            rows = amber.split("NONB\n")[1].strip().splitlines()
+            actual = {atom: (float(radius), float(eps)) for atom, radius, eps in map(str.split, rows)}
+            assert actual == expected, (mode, stage, actual)

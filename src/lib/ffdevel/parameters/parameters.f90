@@ -1431,28 +1431,25 @@ subroutine ffdev_parameters_save_amber(name)
 
     if( enable_section ) then
 
-! FIXME
-!        if( OutAmberPrmsActiveOnly ) then
-!            if( .not. params(i)%enabled ) cycle
-!        end if
-
-        ! reset data
-        do i=1,ntypes
-            types(i)%r0 = 0.0d0
-            types(i)%eps = 0.0d0
-        end do
-        ! populate data
-        do i=1,nnb_types
-            if( nb_types(i)%gti .eq. nb_types(i)%gtj ) then
-                types(nb_types(i)%gti)%r0  = sets(nb_types(i)%setid)%top%nb_types(nb_types(i)%nbt)%r0
-                types(nb_types(i)%gti)%eps = sets(nb_types(i)%setid)%top%nb_types(nb_types(i)%nbt)%eps
-            end if
-        end do
-        ! write data
+        ! AMBER stores the half-radius and well depth of each selected self pair.
         write(DEV_PRMS,20) 'NONB'
-        do i=1,ntypes
-            if( .not. types(i)%print_nb ) cycle
-            write(DEV_PRMS,80) types(i)%name,types(i)%r0*0.5d0,types(i)%eps
+        do i=1,nnb_types
+            if( nb_types(i)%gti .ne. nb_types(i)%gtj ) cycle
+            j = nb_types(i)%gti
+            if( .not. types(j)%print_nb ) cycle
+
+            ! Check the set before accessing its local type table.
+            sidx = nb_types(i)%setid
+            tidx = nb_types(i)%nbt
+            if( (sidx .lt. 1) .or. (sidx .gt. nsets) ) then
+                call ffdev_utils_exit(DEV_ERR,1,'Missing topology for AMBER NONB atom type '//trim(types(j)%name))
+            end if
+            if( (tidx .lt. 1) .or. (tidx .gt. sets(sidx)%top%nnb_types) ) then
+                call ffdev_utils_exit(DEV_ERR,1,'Invalid NB type index for AMBER NONB atom type '//trim(types(j)%name))
+            end if
+            associate(nb => sets(sidx)%top%nb_types(tidx))
+                write(DEV_PRMS,80) types(j)%name,nb%r0*0.5d0,nb%eps
+            end associate
         end do
         write(DEV_PRMS,*)
     end if
@@ -3204,7 +3201,10 @@ recursive function ffdev_prameters_get_root_parameter(idx) result(rst)
 end function ffdev_prameters_get_root_parameter
 
 ! ==============================================================================
-! function ffdev_parameters_init_nbtypes
+! subroutine ffdev_parameters_init_nbtypes
+!
+! Link each global NB pair to its first matching topology and count interactions.
+! Pairs absent from all topologies retain zero indices.
 ! ==============================================================================
 
 subroutine ffdev_parameters_init_nbtypes
@@ -3238,8 +3238,6 @@ subroutine ffdev_parameters_init_nbtypes
             end if
             nb_types(idx)%gti   = i
             nb_types(idx)%gtj   = j
-            nb_types(idx)%R0NB  = 0
-            nb_types(idx)%EpsNB = 0
             nb_types(idx)%setid = 0
             nb_types(idx)%nbt   = 0
             nb_types(idx)%num   = 0
@@ -3247,117 +3245,34 @@ subroutine ffdev_parameters_init_nbtypes
         end do
     end do
 
-    ! count nb_types
+    ! Associate exact type pairs even if no interaction currently uses them.
     do i=1,nsets
         do j=1,sets(i)%top%nnb_types
             gti = sets(i)%top%atom_types(sets(i)%top%nb_types(j)%ti)%glbtypeid
             gtj = sets(i)%top%atom_types(sets(i)%top%nb_types(j)%tj)%glbtypeid
 
             do k=1,nnb_types
-                if( ApplyCombiningRules ) then
-                    ! any of the nbpair
-                    if( ( (nb_types(k)%gti .eq. gti) .or. (nb_types(k)%gtj .eq. gtj) ) .or. &
-                        ( (nb_types(k)%gti .eq. gtj) .or. (nb_types(k)%gtj .eq. gti) ) ) then
-                        ! count all valid NB pairs
-                        do l=1,sets(i)%top%nb_size
-                            if( sets(i)%top%nb_list(l)%nbt .eq. j ) then
-                                nb_types(k)%num = nb_types(k)%num + 1
-                            end if
-                        end do
+                associate(pair => nb_types(k))
+                    if( (pair%gti .eq. min(gti,gtj)) .and. (pair%gtj .eq. max(gti,gtj)) ) then
+                        if( pair%setid .eq. 0 ) then
+                            pair%setid = i
+                            pair%nbt = j
+                        end if
+                    else
+                        ! With combining rules, mixed pairs count toward both self types.
+                        if( .not. ApplyCombiningRules ) cycle
+                        if( (pair%gti .ne. gti) .and. (pair%gti .ne. gtj) ) cycle
                     end if
-                else
-                    ! explicit pair
-                    if( ( (nb_types(k)%gti .eq. gti) .and. (nb_types(k)%gtj .eq. gtj) ) .or. &
-                        ( (nb_types(k)%gti .eq. gtj) .and. (nb_types(k)%gtj .eq. gti) ) ) then
-                        ! count all valid NB pairs
-                        do l=1,sets(i)%top%nb_size
-                            if( sets(i)%top%nb_list(l)%nbt .eq. j ) then
-                                nb_types(k)%num = nb_types(k)%num + 1
-                            end if
-                        end do
-                    end if
-                end if
+
+                    do l=1,sets(i)%top%nb_size
+                        if( sets(i)%top%nb_list(l)%nbt .eq. j ) pair%num = pair%num + 1
+                    end do
+                end associate
             end do
         end do
     end do
 
 end subroutine ffdev_parameters_init_nbtypes
-
-! ==============================================================================
-! function ffdev_parameters_gather_nbtypes
-! ==============================================================================
-
-subroutine ffdev_parameters_gather_nbtypes
-
-    use ffdev_parameters_dat
-    use ffdev_targetset_dat
-    use ffdev_utils
-
-    implicit none
-    ! --------------------------------------------
-    integer         :: i,j,k
-    integer         :: gti,gtj
-    ! --------------------------------------------------------------------------
-
-    ! reset setid
-    do k=1,nnb_types
-        nb_types(k)%setid = 0
-    end do
-
-    ! get data
-    do i=1,nsets
-        do j=1,sets(i)%top%nnb_types
-            gti = sets(i)%top%atom_types(sets(i)%top%nb_types(j)%ti)%glbtypeid
-            gtj = sets(i)%top%atom_types(sets(i)%top%nb_types(j)%tj)%glbtypeid
-
-            do k=1,nnb_types
-                if( nb_types(k)%setid .ne. 0 ) cycle
-                if( ((nb_types(k)%gti .eq. gti) .and. (nb_types(k)%gtj .eq. gtj)) .or. &
-                    ((nb_types(k)%gti .eq. gtj) .and. (nb_types(k)%gtj .eq. gti)) ) then
-                    nb_types(k)%setid = i
-                    nb_types(k)%nbt   = j
-                    exit
-                end if
-            end do
-        end do
-    end do
-
-end subroutine ffdev_parameters_gather_nbtypes
-
-! ==============================================================================
-! function ffdev_parameters_scatter_nbtypes
-! ==============================================================================
-
-subroutine ffdev_parameters_scatter_nbtypes
-
-    use ffdev_parameters_dat
-    use ffdev_targetset_dat
-    use ffdev_utils
-
-    implicit none
-    ! --------------------------------------------
-    integer         :: i,j,k
-    integer         :: gti,gtj
-    ! --------------------------------------------------------------------------
-
-    do i=1,nsets
-        do j=1,sets(i)%top%nnb_types
-            gti = sets(i)%top%atom_types(sets(i)%top%nb_types(j)%ti)%glbtypeid
-            gtj = sets(i)%top%atom_types(sets(i)%top%nb_types(j)%tj)%glbtypeid
-
-            do k=1,nnb_types
-                if( ((nb_types(k)%gti .eq. gti) .and. (nb_types(k)%gtj .eq. gtj)) .or. &
-                    ((nb_types(k)%gti .eq. gtj) .and. (nb_types(k)%gtj .eq. gti)) ) then
-                    sets(i)%top%nb_types(j)%r0  = nb_types(k)%R0NB
-                    sets(i)%top%nb_types(j)%eps = nb_types(k)%EpsNB
-                    exit
-                end if
-            end do
-            sets(i)%top%nb_params_update = .true.
-        end do
-    end do
-
-end subroutine ffdev_parameters_scatter_nbtypes
 
 ! ------------------------------------------------------------------------------
 

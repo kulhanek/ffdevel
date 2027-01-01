@@ -79,8 +79,6 @@ type PARM_TYPE
     integer,pointer         :: ids(:)
     ! for amber FF output, LJ parameters
     logical                 :: print_nb
-    real(DEVDP)             :: eps
-    real(DEVDP)             :: r0
     ! charge statistics
     integer                 :: qcount
     real(DEVDP)             :: minq
@@ -96,11 +94,8 @@ type(PARM_TYPE),allocatable :: types(:)         ! types
 
 type GLBNB_TYPE
     integer             :: gti,gtj              ! atom types
-    integer             :: setid                ! topology from set
-    integer             :: nbt                  ! nb type from topology
-! NB parameters
-    real(DEVDP)         :: R0NB                 ! r0 for NB
-    real(DEVDP)         :: EpsNB                ! r0 for NB
+    integer             :: setid                ! first set containing the pair, zero if absent
+    integer             :: nbt                  ! local NB type in that set, zero if absent
     integer             :: num                  ! number of NB pair occurrences in all topologies
 end type GLBNB_TYPE
 

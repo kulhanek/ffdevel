@@ -442,13 +442,11 @@ subroutine execute_ffopt(grpin,pid,exec)
         ! final results
         call ffdev_parameters_print_parameters(PARAMS_SUMMARY_OPTIMIZED)
 
-        ! write NB potentials
+        ! Restore current parameters before reporting charges or exporting topologies.
+        call ffdev_parameters_to_tops()
         if( (PACSource .eq. PAC_SOURCE_TOPOLOGY) .and. ShowPACStat ) then
-            call ffdev_parameters_update_charge_stat
             call ffdev_parameters_print_charge_stat
         end if
-        call ffdev_parameters_gather_nbtypes
-        call ffdev_parameters_scatter_nbtypes
     end if
 
     return
@@ -492,13 +490,11 @@ subroutine execute_ffeval(grpin,pid,exec)
         ! print geoopt stat
         call ffdev_geoopt_print_stat_counters
 
-        ! NB2NB data
+        ! Synchronize the evaluated parameters for subsequent stages.
+        call ffdev_parameters_to_tops()
         if( (PACSource .eq. PAC_SOURCE_TOPOLOGY) .and. ShowPACStat ) then
-            call ffdev_parameters_update_charge_stat
             call ffdev_parameters_print_charge_stat
         end if
-        call ffdev_parameters_gather_nbtypes
-        call ffdev_parameters_scatter_nbtypes
     end if
 
     return
